@@ -1,0 +1,18 @@
+{
+  "name": "emote-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Animador 2D de emotes por capas con malla deformable (pines y jaula), transparencia y exportación GIF / APNG / PNG",
+  "scripts": {
+    "start": "node serve.mjs",
+    "vendor": "node tools/vendor.mjs",
+    "test": "node tests/anim.test.mjs && node tests/mesh.test.mjs && node tests/deform.test.mjs && node tests/skeleton.test.mjs && node tests/encoders.test.mjs && node tests/io.test.mjs && node tests/poseClient.test.mjs && node tests/segment.test.mjs"
+  },
+  "devDependencies": {
+    "ag-psd": "^23.0.0",
+    "esbuild": "^0.24.0",
+    "fflate": "^0.8.2",
+    "gifenc": "^1.0.3"
+  }
+}

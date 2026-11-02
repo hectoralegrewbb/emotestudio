@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Emote Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Emote<span>Studio</span></div>
+    <button id="toggleLayers" class="btn small panel-toggle" title="Capas">Capas</button>
+    <button id="toggleInspector" class="btn small panel-toggle" title="Inspector">Inspector</button>
+    <div class="group">
+      <button id="newBtn" class="btn" title="Documento nuevo y vacío">Nuevo</button>
+      <button id="importBtn" class="btn primary" title="Importar capas desde PSD (Medibang, Krita, Photoshop) u ORA (Krita)">Importar PSD / ORA…</button>
+      <button id="addImageBtn" class="btn" title="Agregar una imagen PNG/JPG/WebP como capa nueva">+ Imagen</button>
+      <select id="emitterSelect" title="Emisor de partículas: corazones, brillos, gotas…"><option value="">+ Partículas…</option></select>
+      <button id="demoBtn" class="btn" title="Cargar un ejemplo animado para probar las herramientas">Ejemplo</button>
+    </div>
+    <div class="group">
+      <button id="openBtn" class="btn">Abrir proyecto</button>
+      <button id="saveBtn" class="btn" title="Ctrl+S">Guardar proyecto</button>
+    </div>
+    <div class="group">
+      <button id="undoBtn" class="btn" title="Deshacer (Ctrl+Z)">↶</button>
+      <button id="redoBtn" class="btn" title="Rehacer (Ctrl+Y)">↷</button>
+    </div>
+    <div class="group">
+      <input id="docName" class="name" spellcheck="false" />
+      <span id="docInfo" class="muted"></span>
+    </div>
+    <div class="spacer"></div>
+    <button id="exportBtn" class="btn accent" title="Exportar GIF / APNG / PNG transparente">Exportar…</button>
+    <input id="fileInput" type="file" hidden />
+  </header>
+  <main class="workspace">
+    <aside id="layers" class="panel left"></aside>
+    <section class="center">
+      <div class="toolbar" id="tools"></div>
+      <div id="viewport" class="viewport checker">
+        <canvas id="glCanvas"></canvas>
+        <canvas id="overlay" tabindex="0"></canvas>
+        <div id="welcome" class="welcome" hidden>
+          <h2>Emote Studio</h2>
+          <p>Animá emotes por capas con malla deformable (pines y jaula), con transparencia y exportación a GIF, APNG y PNG.</p>
+          <p class="muted">Dibujá en Medibang o Krita, guardá como <b>PSD</b> (Krita también <b>ORA</b>) con una capa por pieza (ojos, boca, pelo…) e importalo.</p>
+          <div class="row"><button id="welcomeImport" class="btn primary">Importar PSD / ORA…</button><button id="welcomeDemo" class="btn">Probar con un ejemplo</button></div>
+        </div>
+        <div class="viewport-bar">
+          <select id="bgSelect" title="Fondo de la vista previa (no afecta a la exportación)">
+            <option value="checker">Fondo: damero</option><option value="#1b1d22">Fondo: oscuro Twitch</option><option value="#efeff1">Fondo: claro Twitch</option><option value="#313338">Fondo: oscuro Discord</option><option value="#ffffff">Fondo: blanco</option><option value="#ffb6c9">Fondo: rosa</option><option value="custom">Fondo: personalizado</option>
+          </select>
+          <input id="bgColor" type="color" class="swatch" value="#808080" title="Color de fondo del área de trabajo (solo vista previa, no se exporta). Elegí uno que contraste con tu arte." />
+          <label class="check"><input id="wireCheck" type="checkbox" checked /> Malla</label>
+          <label class="check"><input id="frameCheck" type="checkbox" checked /> Marco</label>
+          <label class="check"><input id="onionCheck" type="checkbox" /> Onion</label>
+          <button id="fitBtn" class="btn small">Ajustar</button>
+          <span id="zoomInfo" class="muted"></span>
+        </div>
+      </div>
+    </section>
+    <aside id="inspector" class="panel right"></aside>
+  </main>
+  <footer id="timeline" class="timeline"></footer>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="src/app/main.js"></script>
+</body>
+</html>
