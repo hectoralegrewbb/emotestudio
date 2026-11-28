@@ -44,13 +44,17 @@ export class Timeline {
     this.canvas.addEventListener('pointerdown', (e) => this.down(e));
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
     this.canvas.addEventListener('pointerup', (e) => this.up(e));
+    this.canvas.addEventListener('pointercancel', (e) => this.up(e));
     this.canvas.addEventListener('dblclick', (e) => this.doubleClick(e));
     new ResizeObserver(() => this.draw()).observe(this.area);
     store.on((topic) => {
       if (topic === 'doc' || topic === 'selection' || topic === 'time' || topic === 'playing') { this.syncBar(); this.draw(); }
     });
     window.addEventListener('keydown', (e) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this.store.selectedKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) { e.preventDefault(); this.deleteSelected(); }
+      if (document.querySelector('.modal-overlay') || this.root.inert || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && this.store.selectedKeys.length) { e.preventDefault(); this.copySelected(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && this.store.keyClipboard) { e.preventDefault(); this.pasteKeys(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.store.selectedKeys.length && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) { e.preventDefault(); this.deleteSelected(); }
     });
     this.syncBar();
     this.draw();
@@ -160,7 +164,10 @@ export class Timeline {
       const nt = Math.max(0, Math.min(this.doc.duration, Math.round(item.t + dt)));
       row.props.forEach((prop) => {
         const k = item.keys[prop];
-        if (k) next = editProp(next, layer.id, prop, nt, k.v, { autoKey: true });
+        if (k) {
+          next = editProp(next, layer.id, prop, nt, k.v, { autoKey: true });
+          next = setKeyframeEasing(next, layer.id, prop, nt, k.e);
+        }
       });
       newSel.push({ rowIndex: item.rowIndex, t: nt });
     }

@@ -31,7 +31,9 @@ export class GlRenderer {
     if (!gl) throw new Error('Este navegador no tiene WebGL2');
     this.canvas = canvas;
     this.gl = gl;
+    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.textures = new Map();
+    this.textureAssets = new Map();
     this.program = this.link(vertexSource, fragmentSource);
     this.loc = { pos: gl.getAttribLocation(this.program, 'aPos'), uv: gl.getAttribLocation(this.program, 'aUv'), alpha: gl.getAttribLocation(this.program, 'aAlpha'), doc: gl.getUniformLocation(this.program, 'uDoc'), tex: gl.getUniformLocation(this.program, 'uTex') };
     this.buffers = { pos: gl.createBuffer(), uv: gl.createBuffer(), alpha: gl.createBuffer(), index: gl.createBuffer() };
@@ -66,7 +68,9 @@ export class GlRenderer {
   // Sube (si hace falta) la textura de una imagen { data RGBA recto, width, height }.
   texture(assetId, asset) {
     let entry = this.textures.get(assetId);
-    if (entry) return entry;
+    if (entry && this.textureAssets.get(assetId) === asset) return entry;
+    if (entry) this.forget(assetId);
+    if (asset.width > this.maxTextureSize || asset.height > this.maxTextureSize) throw new Error('Imagen demasiado grande para la GPU de este dispositivo. Reducí su tamaño e importala de nuevo.');
     const { gl } = this;
     const pre = new Uint8Array(asset.data.length);
     for (let i = 0; i < asset.data.length; i += 4) {
@@ -83,6 +87,7 @@ export class GlRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.textures.set(assetId, entry);
+    this.textureAssets.set(assetId, asset);
     return entry;
   }
 
@@ -90,11 +95,14 @@ export class GlRenderer {
     const entry = this.textures.get(assetId);
     if (entry) this.gl.deleteTexture(entry);
     this.textures.delete(assetId);
+    this.textureAssets.delete(assetId);
   }
 
   // Dibuja `items` a un tamaño de píxeles dado. `view` (opcional) = { x, y, scale } para el visor con zoom/paneo: coordenadas del documento → píxeles.
   draw(doc, items, width, height, view = null, clear = true) {
     const { gl } = this;
+    for (const id of this.textures.keys()) if (!doc.assets[id]) this.forget(id);
+    if (width > this.maxTextureSize || height > this.maxTextureSize) throw new Error('El tamaño supera el límite de la GPU. Reducí el tamaño o el suavizado.');
     if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
     gl.viewport(0, 0, width, height);
     if (clear) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }

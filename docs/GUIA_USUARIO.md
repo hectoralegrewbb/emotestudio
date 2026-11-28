@@ -28,3 +28,9 @@ Bloqueá lo que no querés tocar con el candado 🔒 del panel de capas (o **Ais
 
 ## 4. Atajos
 `Espacio` reproducir · `←/→` cuadro · `Inicio/Fin` · `V R S P N L` herramientas · `Ctrl+Z/Y` deshacer/rehacer · `Ctrl+S` guardar · `Supr` borra el keyframe elegido · rueda: zoom · botón central o clic derecho y arrastrar: mover la vista.
+
+## Recuperar y resolver problemas
+
+La copia local se actualiza aproximadamente un segundo después de terminar una edición. Al volver, usá **Recuperar** en el aviso o **Recuperar copia** en la barra; **Borrar copia local** elimina esa copia. Si el navegador bloquea almacenamiento, descargá el archivo .emote. La copia local no se comparte entre navegadores y no reemplaza guardar un archivo.
+
+**Ayuda** abre un recorrido completo dentro del editor. Si no podés mover una pieza, revisá su candado y el de su carpeta. Si una exportación supera memoria, reducí tamaño, suavizado o rango. El error permanece visible y permite reintentar; podés cancelar durante el renderizado. WebP y PNG usan el cuadro actual. En móvil, desplazá la banda de Archivo para acceder a Guardar, Abrir, Ayuda y Recuperar. Exportar queda visible.

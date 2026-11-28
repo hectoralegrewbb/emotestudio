@@ -7,12 +7,14 @@
   "scripts": {
     "start": "node serve.mjs",
     "vendor": "node tools/vendor.mjs",
-    "test": "node tests/anim.test.mjs && node tests/mesh.test.mjs && node tests/deform.test.mjs && node tests/skeleton.test.mjs && node tests/encoders.test.mjs && node tests/io.test.mjs && node tests/poseClient.test.mjs && node tests/segment.test.mjs"
+    "test": "node tests/anim.test.mjs && node tests/mesh.test.mjs && node tests/deform.test.mjs && node tests/skeleton.test.mjs && node tests/encoders.test.mjs && node tests/io.test.mjs && node tests/poseClient.test.mjs && node tests/segment.test.mjs && node tests/reliability.test.mjs",
+    "test:e2e": "node tools/makeFixtures.mjs && node tests/e2e/reliability.cjs && node tests/e2e/importExport.cjs && node tests/e2e/tools.cjs && node tests/e2e/locks.cjs"
   },
   "devDependencies": {
     "ag-psd": "^23.0.0",
     "esbuild": "^0.24.0",
     "fflate": "^0.8.2",
-    "gifenc": "^1.0.3"
+    "gifenc": "^1.0.3",
+    "playwright": "1.62.1"
   }
 }

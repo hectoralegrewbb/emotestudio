@@ -1,7 +1,7 @@
 // Bloqueo de capas, carpetas y color de fondo (requiere el servidor andando: PORT=5174 npm start).
 const { chromium } = require('playwright');
 (async () => {
-  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('PAGE ' + e.message));

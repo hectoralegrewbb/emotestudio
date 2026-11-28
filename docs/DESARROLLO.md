@@ -53,3 +53,7 @@ Límites:
 - Compatible con GitHub Pages (app 100 % estática).
 
 Límites: en dispositivos muy bajos el MLS con muchas capas y pines sigue siendo el cuello de botella principal. El worker ayuda, pero la cantidad de geometría manda.
+
+## Actualización de fiabilidad (2026-11-28)
+
+El worker ahora conserva el documento liviano entre cuadros; el visor limita solicitudes en vuelo y tiene timeout/fallback. La separación produce hasta 16 regiones disjuntas y conserva detalles en una capa residual. El layout móvil incluye una banda de archivo horizontal, acciones de exportación visibles y reencuadre al redimensionar. Ver ARCHITECTURE.md y CHANGELOG.md para contratos, límites y pruebas actuales.

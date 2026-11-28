@@ -1,86 +1,71 @@
-// Segmentación por color y conectividad. Pura, sin DOM. Para varita mágica y separación automática de regiones.
-// Tolerancia 0–100. Distancia simple en RGB (suma de absolutos). Alpha bajo se ignora.
-
+// Segmentación por color y conectividad. Sin DOM. Las regiones nunca comparten píxeles.
 const ALPHA_MIN = 16;
+const colorDist = (data, i, r, g, b) => Math.abs(data[i * 4] - r) + Math.abs(data[i * 4 + 1] - g) + Math.abs(data[i * 4 + 2] - b);
 
-function colorDist(data, i, r, g, b) {
-  const o = i * 4;
-  return Math.abs(data[o] - r) + Math.abs(data[o + 1] - g) + Math.abs(data[o + 2] - b);
+function validImage(data, width, height) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width * height > 16777216 || data.length !== width * height * 4) throw new Error('Imagen inválida o demasiado grande para separar (máximo 16 megapíxeles).');
 }
 
-// Flood fill desde (sx, sy). Devuelve { mask: Uint8Array, bounds, count } o null.
-export function floodFill(data, width, height, sx, sy, tolerance = 20) {
-  const idx = sy * width + sx;
-  if (idx < 0 || idx >= width * height) return null;
-  const o = idx * 4;
-  if (data[o + 3] < ALPHA_MIN) return null;
-  const tr = data[o], tg = data[o + 1], tb = data[o + 2];
-  const maxDist = (tolerance / 100) * 255 * 3;
-  const visited = new Uint8Array(width * height);
-  const mask = new Uint8Array(width * height);
-  const stack = [idx];
-  visited[idx] = 1;
-  let count = 0;
-  let minX = sx, maxX = sx, minY = sy, maxY = sy;
+// Marcas reutilizadas entre regiones: evita reservar y barrer dos máscaras por cada píxel suelto.
+function collect(data, width, height, start, tolerance, claimed, tested, stamp) {
+  const pixels = [];
+  const stack = [start];
+  tested[start] = stamp;
+  const o = start * 4;
+  const limit = Math.max(0, Math.min(100, tolerance)) / 100 * 765;
+  let x0 = width, y0 = height, x1 = 0, y1 = 0;
   while (stack.length) {
     const i = stack.pop();
-    const x = i % width;
-    const y = (i / width) | 0;
-    if (colorDist(data, i, tr, tg, tb) > maxDist) continue;
-    mask[i] = 1;
-    count++;
-    if (x < minX) minX = x; if (x > maxX) maxX = x;
-    if (y < minY) minY = y; if (y > maxY) maxY = y;
-    const neigh = [i - 1, i + 1, i - width, i + width];
-    for (const n of neigh) {
-      if (n < 0 || n >= width * height || visited[n]) continue;
-      const nx = n % width;
-      if (Math.abs(nx - x) > 1) continue; // no wrap
-      if (data[n * 4 + 3] < ALPHA_MIN) continue;
-      visited[n] = 1;
-      stack.push(n);
+    if (claimed[i] || data[i * 4 + 3] < ALPHA_MIN || colorDist(data, i, data[o], data[o + 1], data[o + 2]) > limit) continue;
+    claimed[i] = 1;
+    pixels.push(i);
+    const x = i % width, y = Math.floor(i / width);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    for (const n of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (n < 0 || n >= claimed.length || claimed[n] || tested[n] === stamp) continue;
+      tested[n] = stamp; stack.push(n);
     }
   }
-  if (count < 1) return null;
-  return { mask, bounds: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }, count };
+  return { pixels, bounds: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, count: pixels.length };
+}
+const materialize = (region, size) => {
+  const mask = new Uint8Array(size);
+  for (const i of region.pixels) mask[i] = 1;
+  return { mask, bounds: region.bounds, count: region.count };
+};
+
+export function floodFill(data, width, height, sx, sy, tolerance = 20) {
+  validImage(data, width, height);
+  if (!Number.isInteger(sx) || !Number.isInteger(sy) || sx < 0 || sy < 0 || sx >= width || sy >= height) return null;
+  if (!Number.isFinite(tolerance)) throw new Error('Tolerancia inválida');
+  if (data[(sy * width + sx) * 4 + 3] < ALPHA_MIN) return null;
+  const size = width * height;
+  const region = collect(data, width, height, sy * width + sx, tolerance, new Uint8Array(size), new Uint32Array(size), 1);
+  return region.count ? materialize(region, size) : null;
 }
 
-// Extrae un asset recortado a partir de una máscara (solo la región, transparente afuera).
 export function extractRegion(data, width, height, region) {
-  const { bounds, mask } = region;
-  const { x, y, w, h } = bounds;
+  const { bounds: { x, y, w, h }, mask } = region;
   const out = new Uint8ClampedArray(w * h * 4);
-  for (let yy = 0; yy < h; yy++) {
-    for (let xx = 0; xx < w; xx++) {
-      const si = (y + yy) * width + (x + xx);
-      if (!mask[si]) continue;
-      const so = (yy * w + xx) * 4;
-      const src = si * 4;
-      out[so] = data[src]; out[so + 1] = data[src + 1]; out[so + 2] = data[src + 2]; out[so + 3] = data[src + 3];
-    }
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+    const si = (y + yy) * width + x + xx;
+    if (mask[si]) out.set(data.subarray(si * 4, si * 4 + 4), (yy * w + xx) * 4);
   }
   return { data: out, width: w, height: h, offsetX: x, offsetY: y };
 }
 
-// Separa todas las regiones conectadas (por color similar al primer píxel de cada blob).
-// Devuelve array de regions ordenadas por tamaño.
 export function separateRegions(data, width, height, tolerance = 25, minSize = 32) {
-  const visited = new Uint8Array(width * height);
+  validImage(data, width, height);
+  if (!Number.isFinite(tolerance) || !Number.isFinite(minSize)) throw new Error('Parámetros de separación inválidos');
+  const size = width * height;
+  const claimed = new Uint8Array(size), tested = new Uint32Array(size);
   const regions = [];
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      if (visited[i] || data[i * 4 + 3] < ALPHA_MIN) continue;
-      const reg = floodFill(data, width, height, x, y, tolerance);
-      if (!reg || reg.count < minSize) {
-        // marcar visitados aunque sea chico para no reintentar
-        for (let k = 0; k < reg?.mask.length; k++) if (reg.mask[k]) visited[k] = 1;
-        continue;
-      }
-      for (let k = 0; k < reg.mask.length; k++) if (reg.mask[k]) visited[k] = 1;
-      regions.push(reg);
-    }
+  let stamp = 0;
+  for (let i = 0; i < size; i++) {
+    if (claimed[i] || data[i * 4 + 3] < ALPHA_MIN) continue;
+    const region = collect(data, width, height, i, tolerance, claimed, tested, ++stamp);
+    if (region.count >= minSize) regions.push(region);
   }
-  regions.sort((a, b) => b.count - a.count);
-  return regions;
+  // Como máximo 16 partes editables; el importador conserva todos los demás píxeles.
+  return regions.sort((a, b) => b.count - a.count).slice(0, 16).map((r) => materialize(r, size));
 }

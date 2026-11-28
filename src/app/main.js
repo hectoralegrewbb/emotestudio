@@ -5,8 +5,8 @@ import { addLayer, createDocument, createEmitterLayer, createImageLayer, isLocke
 import { evaluateFrame } from '../core/pose.js';
 import { buildDocFromTree, importOra, importPsd, trimImage } from '../io/importers.js';
 import { separateRegions, extractRegion } from '../core/segment.js';
-import { loadProject, saveProject } from '../io/project.js';
-import { exportAnimation } from '../io/exporter.js';
+import { loadProject, saveProject, validateProject } from '../io/project.js';
+import { exportAnimation, exportPlan } from '../io/exporter.js';
 import { GlRenderer } from '../render/glRenderer.js';
 import { Viewport, isTyping, tools } from '../ui/viewport.js';
 import { LayerPanel } from '../ui/layerPanel.js';
@@ -15,14 +15,13 @@ import { Timeline } from '../ui/timeline.js';
 import { openExportDialog } from '../ui/exportDialog.js';
 import { makeSprite, spriteKinds } from '../ui/sprites.js';
 import { download, el, rafScheduler, toast } from '../ui/dom.js';
+import { readRecovery, writeRecovery, clearRecovery } from '../io/recovery.js';
+import { openHelpDialog } from '../ui/helpDialog.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = () => (navigator.maxTouchPoints || 0) > 0 || window.matchMedia('(pointer: coarse)').matches;
 const defaultMeshCell = () => isTouch() ? 24 : 16;
-const togglePanel = (id, cls) => {
-  const el = $(id);
-  if (el) el.classList.toggle(cls);
-};
+$('helpBtn').addEventListener('click', openHelpDialog);
 if ($('toggleLayers')) $('toggleLayers').addEventListener('click', () => { $('layers').classList.toggle('open'); $('inspector').classList.remove('open'); });
 if ($('toggleInspector')) $('toggleInspector').addEventListener('click', () => { $('inspector').classList.toggle('open'); $('layers').classList.remove('open'); });
 
@@ -31,12 +30,15 @@ const store = new Store(createDocument({ name: 'Emote', width: 512, height: 512,
 // ---------- decodificación de imágenes del navegador ----------
 async function decodeImageBytes(bytes) {
   const bitmap = await createImageBitmap(new Blob([bytes]));
+  if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 16777216) { bitmap.close(); throw new Error('Imagen demasiado grande: máximo 8192 px por lado y 16 megapíxeles.'); }
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width; canvas.height = bitmap.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(bitmap, 0, 0);
   const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-  return { data: new Uint8ClampedArray(data), width: bitmap.width, height: bitmap.height };
+  const result = { data: new Uint8ClampedArray(data), width: bitmap.width, height: bitmap.height };
+  bitmap.close();
+  return result;
 }
 
 // ---------- paneles ----------
@@ -62,16 +64,32 @@ buildTools();
 
 // ---------- archivo ----------
 const baseName = (name) => name.replace(/\.[^.]+$/, '');
-const ensureSaved = () => !store.dirty || !store.doc.layers.length || window.confirm('Hay cambios sin guardar. ¿Descartarlos?');
+const ensureSaved = () => !store.dirty || window.confirm('Hay cambios sin guardar. ¿Descartarlos?');
 
+let fileBusy = false;
+function setFileBusy(busy) {
+  fileBusy = busy;
+  for (const id of ['newBtn', 'importBtn', 'addImageBtn', 'demoBtn', 'openBtn', 'saveBtn', 'emitterSelect', 'recoverBtn']) $(id).disabled = busy;
+  $('saveStatus').textContent = busy ? 'Leyendo archivo…' : store.dirty ? 'Cambios sin guardar' : 'Listo';
+  $('viewport').setAttribute('aria-busy', String(busy));
+  document.querySelector('.workspace').inert = busy;
+  $('timeline').inert = busy;
+  $('docName').disabled = busy;
+}
 function openPicker(accept, handler) {
+  if (fileBusy) return;
   const input = $('fileInput');
   input.accept = accept;
   input.value = '';
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
-    try { await handler(file); } catch (error) { console.error(error); toast(`No se pudo abrir «${file.name}»: ${error.message}`, true); }
+    setFileBusy(true);
+    try {
+      if (file.size > 128 * 1024 * 1024) throw new Error('El archivo supera 128 MB. Reducí su tamaño e intentá de nuevo.');
+      await handler(file);
+    } catch (error) { toast(`No se pudo abrir «${file.name}»: ${error.message}`, true); }
+    finally { setFileBusy(false); }
   };
   input.click();
 }
@@ -91,7 +109,7 @@ async function importLayered(file) {
     const asset = await decodeImageBytes(bytes);
     tree = { width: asset.width, height: asset.height, children: [{ name: baseName(file.name), visible: true, opacity: 1, blend: 'normal', x: 0, y: 0, image: asset }] };
   }
-  let doc = buildDocFromTree(tree, { name: baseName(file.name) });
+  let doc = buildDocFromTree(tree, { name: baseName(file.name), meshCell: defaultMeshCell() });
   if (!doc.layers.length) throw new Error('no se encontraron capas con píxeles');
   // Imagen plana: ofrecer separación automática
   if (tree.children?.length === 1 && tree.children[0].image && window.confirm('¿Separar regiones de color automáticamente?\n(después podés refinar con la herramienta Varita)')) {
@@ -99,18 +117,27 @@ async function importLayered(file) {
     const regs = separateRegions(asset.data, asset.width, asset.height, store.options.wandTolerance ?? 25, 64);
     if (regs.length > 1) {
       doc = { ...doc, layers: [], assets: {} };
+      const residual = new Uint8ClampedArray(asset.data);
       regs.slice(0, 16).forEach((reg, i) => {
+        for (let p = 0; p < reg.mask.length; p++) if (reg.mask[p]) residual.fill(0, p * 4, p * 4 + 4);
         const ex = extractRegion(asset.data, asset.width, asset.height, reg);
         const aid = newId('A');
         doc.assets[aid] = { data: ex.data, width: ex.width, height: ex.height };
         const lyr = createImageLayer(doc, { name: `Parte ${i + 1}`, assetId: aid, asset: doc.assets[aid], x: ex.offsetX, y: ex.offsetY });
         doc = addLayer(doc, lyr);
       });
-      toast(`Separadas ${Math.min(regs.length, 16)} regiones`);
+      const rest = trimImage({ ...asset, data: residual }, 0);
+      if (rest) {
+        const aid = newId('A');
+        doc.assets[aid] = rest.image;
+        doc = addLayer(doc, createImageLayer(doc, { name: 'Detalles restantes', assetId: aid, asset: rest.image, x: rest.dx, y: rest.dy, meshCell: defaultMeshCell() }));
+      }
+      toast(`Separadas ${Math.min(regs.length, 16)} regiones; se conservaron los detalles restantes`);
     } else {
       toast('No se encontraron regiones separables (probá con más tolerancia o usá la Varita)');
     }
   }
+  validateProject(doc);
   store.replace(doc);
   viewport.fitted = false;
   viewport.fit();
@@ -124,20 +151,21 @@ async function addImageLayer(file) {
   let doc = store.doc;
   if (!doc.layers.length) doc = { ...doc, width: asset.width, height: asset.height };
   const assetId = newId('A');
-  doc.assets[assetId] = trimmed.image;
+  doc = { ...doc, assets: { ...doc.assets, [assetId]: trimmed.image } };
   const layer = createImageLayer(doc, { name: baseName(file.name), assetId, asset: trimmed.image, meshCell: defaultMeshCell(), x: trimmed.dx + Math.max(0, (doc.width - asset.width) / 2), y: trimmed.dy + Math.max(0, (doc.height - asset.height) / 2) });
+  validateProject(addLayer(doc, layer));
   store.commit(addLayer(doc, layer));
   store.select(layer.id);
   if (store.doc.layers.length === 1) { viewport.fitted = false; viewport.fit(); }
 }
 
 function addEmitter(kind) {
-  const doc = store.doc;
   const assetId = newId('A');
-  doc.assets[assetId] = makeSprite(kind);
+  const doc = { ...store.doc, assets: { ...store.doc.assets, [assetId]: makeSprite(kind) } };
   const label = spriteKinds.find(([id]) => id === kind)?.[1] ?? 'Partículas';
   const layer = createEmitterLayer({ name: label, assetId, asset: doc.assets[assetId], x: doc.width / 2, y: doc.height / 3 });
   layer.emitter = { ...layer.emitter, size0: doc.width / 900, size1: doc.width / 600, speed: doc.width / 200, radius: doc.width / 25, life: Math.min(30, doc.duration) };
+  validateProject(addLayer(doc, layer));
   store.commit(addLayer(doc, layer));
   store.select(layer.id);
 }
@@ -158,10 +186,12 @@ $('openBtn').addEventListener('click', () => openPicker('.emote,.zip', async (fi
   toast(`Proyecto «${store.doc.name}» abierto`);
 }));
 function saveFile() {
-  const name = (store.doc.name || 'emote').replace(/[^\w.-]+/g, '_');
-  download(saveProject(store.doc), `${name}.emote`, 'application/zip');
-  store.dirty = false;
-  toast(`Guardado ${name}.emote`);
+  try {
+    const name = (store.doc.name || 'emote').replace(/[^\w.-]+/g, '_');
+    download(saveProject(store.doc), `${name}.emote`, 'application/zip');
+    store.markSaved();
+    toast(`Guardado ${name}.emote`);
+  } catch (error) { toast(`No se pudo guardar: ${error.message}. Reintentá guardar el proyecto.`, true); }
 }
 $('saveBtn').addEventListener('click', saveFile);
 $('undoBtn').addEventListener('click', () => store.undo());
@@ -189,14 +219,15 @@ $('fitBtn').addEventListener('click', () => viewport.fit());
 
 function syncChrome() {
   const doc = store.doc;
-  $('undoBtn').disabled = !store.history.canUndo;
-  $('redoBtn').disabled = !store.history.canRedo;
+  $('undoBtn').disabled = fileBusy || !store.history.canUndo;
+  $('redoBtn').disabled = fileBusy || !store.history.canRedo;
   if (document.activeElement !== $('docName')) $('docName').value = doc.name;
+  $('saveBtn').textContent = store.dirty ? 'Guardar cambios •' : 'Guardar proyecto';
   $('docInfo').textContent = `${doc.width}×${doc.height} · ${doc.layers.length} capas`;
   $('welcome').hidden = doc.layers.length > 0;
   $('zoomInfo').textContent = `${Math.round(viewport.view.scale * 100)} %`;
 }
-store.on((topic) => { if (topic === 'doc' || topic === 'selection') syncChrome(); if (topic === 'locked') toast('Esa capa está bloqueada 🔒: desbloqueala para editar sus keyframes.', true); });
+store.on((topic) => { if (topic === 'doc' || topic === 'selection' || topic === 'saved') syncChrome(); if (topic === 'locked') toast('Esa capa está bloqueada 🔒: desbloqueala para editar sus keyframes.', true); });
 viewport.onChange = (kind, text) => { if (kind === 'hint') toast(text); else syncChrome(); };
 syncChrome();
 
@@ -226,9 +257,8 @@ let exportRenderer = null;
 async function runExport(options) {
   const doc = store.doc;
   exportRenderer ??= new GlRenderer(document.createElement('canvas'));
-  const width = options.size;
-  const height = Math.max(1, Math.round((options.size * doc.height) / doc.width));
-  const ss = options.supersample;
+  const { width, height } = exportPlan(doc, options);
+  const ss = options.supersample ?? 2;
   const renderFrame = async (t) => {
     await new Promise((resolve) => setTimeout(resolve, 0)); // deja respirar a la interfaz (barra de progreso)
     return exportRenderer.renderFrame(doc, evaluateFrame(doc, t), width * ss, height * ss);
@@ -242,13 +272,13 @@ $('exportBtn').addEventListener('click', () => {
 
 // ---------- teclado ----------
 window.addEventListener('keydown', (e) => {
-  if (isTyping(e)) return;
+  if (fileBusy || document.querySelector('.modal-overlay') || isTyping(e)) return;
   const key = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && key === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return; }
   if ((e.ctrlKey || e.metaKey) && key === 'y') { e.preventDefault(); store.redo(); return; }
   if ((e.ctrlKey || e.metaKey) && key === 's') { e.preventDefault(); saveFile(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === 'Space') { e.preventDefault(); togglePlay(); return; }
+  if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); return; }
   if (key === 'arrowleft') { e.preventDefault(); store.setTime(Math.round(store.time) - 1); return; }
   if (key === 'arrowright') { e.preventDefault(); store.setTime(Math.round(store.time) + 1); return; }
   if (key === 'home') { store.setTime(0); return; }
@@ -257,8 +287,60 @@ window.addEventListener('keydown', (e) => {
   if (tool) store.setTool(tool.id);
 });
 
-// los botones no deben quedarse con el foco: la barra espaciadora reproduce, no «aprieta» el último botón
-document.addEventListener('click', (e) => { if (e.target.closest?.('button')) e.target.closest('button').blur(); });
+// El foco visible se conserva para navegación con teclado.
 
-window.addEventListener('beforeunload', (e) => { if (store.dirty && store.doc.layers.length) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault(); e.returnValue = ''; } });
 window.emoteStudio = { isLocked, store, viewport, runExport, loadDemo, importLayered, decodeImageBytes };
+
+// Copia local: no es un archivo descargado ni cambia el estado de cambios pendientes.
+let recoveryReady = false, recoveryPending = false, recoveryTimer, recoveryWriting = false, recoveryAgain = false;
+const recoveryStatus = (text) => { $('saveStatus').textContent = text; };
+async function backup() {
+  if (!recoveryReady || recoveryPending) return;
+  if (recoveryWriting) { recoveryAgain = true; return; }
+  recoveryWriting = true;
+  const doc = store.doc;
+  recoveryStatus('Guardando copia local…');
+  try { await writeRecovery(doc); recoveryStatus(store.doc === doc ? 'Copia local actualizada' : 'Cambios pendientes de copia'); }
+  catch { recoveryStatus('Sin copia local: descargá el proyecto'); }
+  finally { recoveryWriting = false; if (recoveryAgain) { recoveryAgain = false; void backup(); } }
+}
+function scheduleBackup() {
+  clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(backup, 1000);
+}
+store.on((topic) => { if (topic === 'doc') { recoveryStatus('Cambios pendientes de copia'); scheduleBackup(); } });
+async function restoreRecovery() {
+  if (fileBusy) return;
+  setFileBusy(true);
+  try {
+    const entry = await readRecovery();
+    if (!entry) { toast('Todavía no hay copia local. Editá o importá un proyecto para crearla.'); return; }
+    const doc = validateProject(entry.doc);
+    if (!ensureSaved()) return;
+    recoveryPending = false; $('recoveryBanner').hidden = true;
+    store.replace(doc); store.savedDoc = null; store.dirty = true; store.emit('doc');
+    viewport.fitted = false; viewport.fit();
+    toast('Proyecto recuperado. Descargá un archivo .emote para conservar una copia.');
+  } catch (error) { toast(`No se pudo recuperar: ${error.message}. Abrí un archivo .emote o borrá la copia local.`, true); }
+  finally { setFileBusy(false); }
+}
+$('recoverBtn').addEventListener('click', restoreRecovery);
+$('restoreRecovery').addEventListener('click', restoreRecovery);
+async function deleteRecovery() {
+  clearTimeout(recoveryTimer);
+  try {
+    if (recoveryWriting) { toast('Esperá a que termine la copia local e intentá de nuevo.'); return; }
+    await clearRecovery(); recoveryPending = false; $('recoveryBanner').hidden = true;
+    recoveryStatus('Copia local eliminada'); toast('Copia local eliminada. Las próximas ediciones crearán una nueva.');
+  } catch { toast('No se pudo borrar la copia local. Reintentá o borrá los datos del sitio desde el navegador.', true); }
+}
+$('deleteRecovery').addEventListener('click', deleteRecovery);
+$('clearRecovery').addEventListener('click', deleteRecovery);
+readRecovery().then((entry) => {
+  recoveryPending = Boolean(entry);
+  if (entry) { $('recoveryBanner').hidden = false; recoveryStatus('Hay una copia local para recuperar'); }
+}).catch(() => recoveryStatus('Recuperación local no disponible: guardá el archivo')).finally(() => { recoveryReady = true; if (!recoveryPending && store.dirty) scheduleBackup(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { store.playing = false; store.emit('playing'); clearTimeout(recoveryTimer); if (store.dirty) void backup(); }
+});
