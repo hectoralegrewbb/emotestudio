@@ -58,4 +58,10 @@ tests        node tests/*.test.mjs  (+ tests/e2e con Playwright)
 - La deformación es por pines (MLS) y jaula; no hay huesos con pesos ni mezcla de formas (*blend shapes*) tipo Live2D.
 - Capas de texto, ajustes y objetos inteligentes de PSD se importan solo si traen píxeles; los modos de mezcla soportados son Normal, Multiplicar, Trama y Añadir.
 - No exporta WebP animado (el navegador no trae codificador); usá APNG o GIF.
-- Sin autoguardado: guardá el proyecto (`Ctrl+S`, archivo `.emote`).
+- Copia automática local tras las ediciones: se recupera con **Recuperar copia** y se elimina con **Borrar copia local**. También guardá el proyecto (`Ctrl+S`, archivo `.emote`) para conservarlo fuera del navegador.
+
+## Mejoras de fiabilidad
+
+**Ayuda** dentro del editor explica el flujo completo y cómo destrabar errores. La interfaz deja Capas, Inspector y Exportar accesibles en móvil. PNG/WebP exportan un solo cuadro; GIF/APNG/ZIP/hoja validan rango y memoria antes de trabajar. Podés cancelar durante el renderizado y reintentar si falla. La codificación final es sincrónica.
+
+Ver [mapa de módulos](docs/PROJECT_MAP.md), [arquitectura y pruebas](docs/ARCHITECTURE.md), [diseño](docs/DESIGN_SYSTEM.md), [datos y límites](docs/SECURITY.md) y [cambios y pendientes](docs/CHANGELOG.md).

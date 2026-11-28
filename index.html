@@ -11,6 +11,7 @@
     <div class="brand">Emote<span>Studio</span></div>
     <button id="toggleLayers" class="btn small panel-toggle" title="Capas">Capas</button>
     <button id="toggleInspector" class="btn small panel-toggle" title="Inspector">Inspector</button>
+    <div class="file-actions" aria-label="Archivo y proyecto">
     <div class="group">
       <button id="newBtn" class="btn" title="Documento nuevo y vacío">Nuevo</button>
       <button id="importBtn" class="btn primary" title="Importar capas desde PSD (Medibang, Krita, Photoshop) u ORA (Krita)">Importar PSD / ORA…</button>
@@ -20,6 +21,9 @@
     </div>
     <div class="group">
       <button id="openBtn" class="btn">Abrir proyecto</button>
+      <button id="helpBtn" class="btn">Ayuda</button>
+      <button id="recoverBtn" class="btn" title="Restaurar la última copia guardada en este navegador">Recuperar copia</button>
+      <button id="deleteRecovery" class="btn" title="Elimina únicamente la copia automática de este navegador">Borrar copia local</button>
       <button id="saveBtn" class="btn" title="Ctrl+S">Guardar proyecto</button>
     </div>
     <div class="group">
@@ -27,14 +31,21 @@
       <button id="redoBtn" class="btn" title="Rehacer (Ctrl+Y)">↷</button>
     </div>
     <div class="group">
-      <input id="docName" class="name" spellcheck="false" />
+      <input aria-label="Nombre del proyecto" id="docName" class="name" spellcheck="false" />
       <span id="docInfo" class="muted"></span>
+    </div>
+    <span id="saveStatus" class="muted" role="status" aria-live="polite">Listo</span>
     </div>
     <div class="spacer"></div>
     <button id="exportBtn" class="btn accent" title="Exportar GIF / APNG / PNG transparente">Exportar…</button>
     <input id="fileInput" type="file" hidden />
   </header>
   <main class="workspace">
+    <div id="recoveryBanner" class="recovery-banner" role="status" hidden>
+      <span>Hay una copia local. Recuperala o borrala para activar nuevas copias automáticas.</span>
+      <button id="restoreRecovery" class="btn primary">Recuperar</button>
+      <button id="clearRecovery" class="btn">Borrar copia local</button>
+    </div>
     <aside id="layers" class="panel left"></aside>
     <section class="center">
       <div class="toolbar" id="tools"></div>
@@ -63,7 +74,7 @@
     <aside id="inspector" class="panel right"></aside>
   </main>
   <footer id="timeline" class="timeline"></footer>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="src/app/main.js"></script>
 </body>
 </html>

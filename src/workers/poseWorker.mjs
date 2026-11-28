@@ -2,10 +2,12 @@
 // corre evaluateFrame y devuelve los items transfiriendo los buffers.
 import { evaluateFrame } from '../core/pose.js';
 
+let cachedDoc = null;
 self.onmessage = (event) => {
   const { id, doc, t } = event.data;
   try {
-    const items = evaluateFrame(doc, t);
+    if (doc) cachedDoc = doc;
+    const items = evaluateFrame(cachedDoc, t);
     const transfers = [];
     for (const item of items) {
       if (item.positions?.buffer) transfers.push(item.positions.buffer);

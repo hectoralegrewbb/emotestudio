@@ -6,10 +6,10 @@ import {
 import { parentChain } from '../core/skeleton.js';
 import { el, rafScheduler } from './dom.js';
 
-const thumbs = new Map();
+const thumbs = new WeakMap();
 function thumbnail(assetId, asset) {
   if (!asset?.data) return null;
-  if (thumbs.has(assetId)) return thumbs.get(assetId);
+  if (thumbs.has(asset)) return thumbs.get(asset);
   const full = document.createElement('canvas');
   full.width = asset.width; full.height = asset.height;
   full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(asset.data), asset.width, asset.height), 0, 0);
@@ -19,7 +19,7 @@ function thumbnail(assetId, asset) {
   canvas.height = Math.max(1, Math.round(asset.height * k));
   canvas.getContext('2d').drawImage(full, 0, 0, canvas.width, canvas.height);
   const url = canvas.toDataURL();
-  thumbs.set(assetId, url);
+  thumbs.set(asset, url);
   return url;
 }
 

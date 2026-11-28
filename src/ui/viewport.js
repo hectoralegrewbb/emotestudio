@@ -48,6 +48,7 @@ export class Viewport {
     overlay.addEventListener('pointerdown', (e) => this.down(e));
     overlay.addEventListener('pointermove', (e) => this.move(e));
     overlay.addEventListener('pointerup', (e) => this.up(e));
+    overlay.addEventListener('pointercancel', (e) => this.up(e));
     overlay.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     overlay.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize();
@@ -66,7 +67,7 @@ export class Viewport {
     this.size = { w, h };
     this.overlay.width = Math.round(w * this.dpr);
     this.overlay.height = Math.round(h * this.dpr);
-    if (!this.fitted && this.doc.width) this.fit();
+    if (this.doc.width) this.fit();
     this.render();
   }
 
@@ -98,13 +99,15 @@ export class Viewport {
   }
 
   _doRender() {
+    if (this.posePending) { this.poseRefresh = true; return; }
+    this.posePending = true;
     const { w, h } = this.size;
     const dpr = this.dpr;
     const doc = this.doc;
     const t = this.time;
     const req = ++this.reqId;
     const draw = (items) => {
-      if (req !== this.reqId) return; // petición vieja
+      if (req !== this.reqId || doc !== this.doc || t !== this.time) return; // petición vieja
       this.items = items;
       const view = { x: this.view.x, y: this.view.y, scale: this.view.scale * dpr };
       const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
@@ -129,6 +132,9 @@ export class Viewport {
     this.poseClient.evaluate(doc, t).then(draw).catch(() => {
       // fallback sincrónico si el worker no está o falla
       draw(evaluateFrame(doc, t));
+    }).finally(() => {
+      this.posePending = false;
+      if (this.poseRefresh) { this.poseRefresh = false; this.render(); }
     });
   }
 

@@ -46,8 +46,8 @@ export class Inspector {
     if (!layer) {
       this.root.replaceChildren(
         el('h3', { text: 'Documento' }),
-        field('Ancho', numberInput(doc.width, (v) => this.commit({ ...doc, width: Math.max(8, Math.round(v)) }), { step: 1, digits: 0 })),
-        field('Alto', numberInput(doc.height, (v) => this.commit({ ...doc, height: Math.max(8, Math.round(v)) }), { step: 1, digits: 0 })),
+        field('Ancho', numberInput(doc.width, (v) => this.commit({ ...doc, width: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 })),
+        field('Alto', numberInput(doc.height, (v) => this.commit({ ...doc, height: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 })),
         el('p', { class: 'hint', text: 'Elegí una capa (en el panel izquierdo o con el clic en el visor) para animarla: transformación, pines, jaula y modificadores.' }),
       );
       return;
@@ -151,7 +151,11 @@ export class Inspector {
   emitterSection(layer) {
     const { store } = this;
     return [el('h4', { text: 'Partículas' }), el('p', { class: 'hint', text: 'Las partículas forman un bucle perfecto: la cantidad se reparte en toda la duración. El origen se mueve con el padre.' }),
-      ...emitterFields.map(([key, label, step]) => field(label, numberInput(layer.emitter[key], (v) => this.commit(updateLayer(store.doc, layer.id, { emitter: { ...layer.emitter, [key]: v } })), { step, digits: 3 })))];
+      ...emitterFields.map(([key, label, step]) => {
+        const ranges = { count: [0, 1000], life: [1, store.doc.duration], spread: [0, 360], speedVar: [0, 1], op0: [0, 1], op1: [0, 1], radius: [0, 8192], size0: [0, 100], size1: [0, 100] };
+        const [min, max] = ranges[key] || [-1000000, 1000000];
+        return field(label, numberInput(layer.emitter[key], (v) => this.commit(updateLayer(store.doc, layer.id, { emitter: { ...layer.emitter, [key]: ['count', 'life', 'seed'].includes(key) ? Math.round(v) : v } })), { step, digits: 3, min, max }));
+      })];
   }
 
   // Modificadores: comportamientos procedurales que se suman a la animación (onda, seguir con retraso).

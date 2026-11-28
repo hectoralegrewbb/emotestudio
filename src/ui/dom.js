@@ -18,7 +18,8 @@ export const button = (label, onClick, { title, active, cls = '' } = {}) => el('
 export function numberInput(value, onCommit, { step = 1, min, max, digits = 2 } = {}) {
   const shown = Number.isFinite(value) ? Math.round(value * 10 ** digits) / 10 ** digits : 0;
   const input = el('input', { type: 'number', step, min, max, value: String(shown) });
-  input.addEventListener('change', () => { const v = Number(input.value); if (Number.isFinite(v)) onCommit(v); });
+  input.addEventListener('change', () => { const v = Number(input.value); if (!input.value.trim() || !Number.isFinite(v)) { input.value = String(shown); return; } onCommit(Math.max(min ?? -Infinity, Math.min(max ?? Infinity, v))); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
   return input;
 }
 
