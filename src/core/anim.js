@@ -58,13 +58,15 @@ export function sampleTrack(keys, t, { loop = false, duration = 0 } = {}) {
   if (loop && duration > 0) time = ((t % duration) + duration) % duration;
   let a;
   let b;
-  if (time <= first.t) {
+  if (time === first.t) return first.v;
+  if (time === last.t) return last.v;
+  if (time < first.t) {
     if (loop && duration > 0) { a = { ...last, t: last.t - duration }; b = first; } else return first.v;
-  } else if (time >= last.t) {
+  } else if (time > last.t) {
     if (loop && duration > 0) { a = last; b = { ...first, t: first.t + duration }; } else return last.v;
   } else {
     let i = 0;
-    while (keys[i + 1].t < time) i += 1;
+    while (keys[i + 1].t <= time) i += 1;
     a = keys[i];
     b = keys[i + 1];
   }

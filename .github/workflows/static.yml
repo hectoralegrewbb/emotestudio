@@ -1,4 +1,4 @@
-﻿name: Deploy static content to Pages
+name: Deploy static content to Pages
 
 on:
   push:
@@ -15,7 +15,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
   deploy:
+    needs: verify
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -32,3 +37,14 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+      - name: Setup Node for deployed playback check
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Verify animation on published site
+        env:
+          APP_URL: ${{ steps.deployment.outputs.page_url }}
+        run: node tests/e2e/playback.cjs

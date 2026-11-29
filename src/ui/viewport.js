@@ -107,8 +107,13 @@ export class Viewport {
     const t = this.time;
     const req = ++this.reqId;
     const draw = (items) => {
-      if (req !== this.reqId || doc !== this.doc || t !== this.time) return; // petición vieja
+      // Durante playback el reloj sigue avanzando mientras el worker calcula.
+      // Un cuadro terminado del mismo documento sigue siendo válido; rechazarlo
+      // por su tiempo causaba inanición visual en dispositivos lentos.
+      // Pausado/scrubbing sí exige el tiempo actual para no volver a un cuadro viejo.
+      if (req !== this.reqId || doc !== this.doc || (!this.store.playing && t !== this.time)) return;
       this.items = items;
+      this.renderedTime = t;
       const view = { x: this.view.x, y: this.view.y, scale: this.view.scale * dpr };
       const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
       if (this.store.options.onion && !isTouchDevice()) {
@@ -129,9 +134,12 @@ export class Viewport {
       this.drawOverlay();
       this.onChange?.();
     };
-    this.poseClient.evaluate(doc, t).then(draw).catch(() => {
-      // fallback sincrónico si el worker no está o falla
+    this.poseClient.evaluate(doc, t).then(draw, () => {
+      // Solo un error del worker activa el fallback, no uno del renderizador.
       draw(evaluateFrame(doc, t));
+    }).catch((error) => {
+      if (this.store.playing) { this.store.playing = false; this.store.emit('playing'); }
+      this.onChange?.('hint', `No se pudo dibujar la animación: ${error.message}. Probá Ajustar o recargá el proyecto.`);
     }).finally(() => {
       this.posePending = false;
       if (this.poseRefresh) { this.poseRefresh = false; this.render(); }
@@ -155,7 +163,7 @@ export class Viewport {
     }
     const layer = this.store.layer;
     if (!layer) return;
-    const t = this.time;
+    const t = this.renderedTime ?? this.time;
     const item = this.items.find((entry) => entry.layerId === layer.id);
     if (item) {
       if (this.store.options.wire && layer.kind === 'image') this.drawWire(item);
@@ -223,7 +231,7 @@ export class Viewport {
   drawPins(layer) {
     const { ctx } = this;
     layer.pins.forEach((pin, i) => {
-      const [x, y] = this.toScreen(...this.pinDocPosition(layer, pin));
+      const [x, y] = this.toScreen(...this.pinDocPosition(layer, pin, this.renderedTime ?? this.time));
       const animated = Boolean(layer.tracks[pinProp(pin.id, 'x')] || layer.tracks[pinProp(pin.id, 'y')]);
       ctx.fillStyle = animated ? '#ff7ab5' : '#6aa8ff';
       ctx.strokeStyle = '#fff';
@@ -243,7 +251,7 @@ export class Viewport {
   drawLattice(layer) {
     const { ctx } = this;
     const { cols, rows } = layer.lattice;
-    const nodes = Array.from({ length: latticeNodeCount(layer.lattice) }, (_, i) => this.toScreen(...this.latticeNodeDoc(layer, i)));
+    const nodes = Array.from({ length: latticeNodeCount(layer.lattice) }, (_, i) => this.toScreen(...this.latticeNodeDoc(layer, i, this.renderedTime ?? this.time)));
     ctx.strokeStyle = 'rgba(255,209,102,.7)';
     ctx.lineWidth = 1;
     ctx.beginPath();

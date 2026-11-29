@@ -1,5 +1,23 @@
 # Cambios
 
+## 2026-11-29 — Corrección de reproducción publicada
+
+- **Causa reproducida:** durante playback se descartaba toda pose si su tiempo difería del reloj actual. Con worker más lento que requestAnimationFrame, el reloj avanzaba pero ningún cuadro llegaba al canvas. Sonda en el sitio publicado con retraso de 80 ms: 0 dibujos en 1.2 s.
+- El viewport acepta cuadros terminados del documento actual durante playback y mantiene una sola solicitud en vuelo. Pausado o al hacer scrubbing exige el tiempo vigente; cambiar de documento sigue invalidando resultados anteriores.
+- Pivote, pines y jaula se dibujan en el tiempo del cuadro visible, evitando controles adelantados a la imagen.
+- Cambiar Play/Pausa solicita el cuadro final; abrir Exportar pausa la reproducción; mantener Espacio no alterna por autorepeat.
+- Reducir duración o rehacer una duración menor limita el reloj y evita exportaciones fuera de rango. `setTime` rechaza valores no finitos.
+- Escalón aplica el valor correcto en el cuadro exacto de cada keyframe, incluidos primero/último del bucle.
+- Los fallos de dibujo se comunican y pausan la reproducción; no se interpretan como errores del worker ni provocan un segundo dibujo por fallback.
+- Nueva prueba de navegador comprueba cambios reales de píxeles, tiempos dibujados, solicitud única y overlay con worker lento/fallido, en escritorio y móvil. Cubre pausa, scrubbing, exportación, fin sin bucle, reinicio y Espacio sostenido. Usa APP_URL para comprobar también GitHub Pages y sus rutas bajo /emotestudio/.
+- Pages requiere el workflow reutilizable de pruebas antes de publicar y ejecuta una prueba de reproducción sobre la URL publicada después del despliegue.
+- Sin cambios al formato `.emote`, credenciales ni política de almacenamiento.
+
+### Pendiente
+
+- Las pruebas móviles usan emulación Chromium; queda comprobar hardware Android/iOS y proyectos reales de gran tamaño.
+- Los demás pendientes de la revisión anterior conservan su alcance; esta corrección se limita a reproducción, sincronización, límites de tiempo y verificación del deploy.
+
 ## 2026-11-28 — Fiabilidad y utilidad del editor
 
 Alcance autorizado: revisión y mejoras de Emote Studio. Se conservaron nombres, estructura de módulos y firmas previas; las nuevas funciones son APIs explícitas.

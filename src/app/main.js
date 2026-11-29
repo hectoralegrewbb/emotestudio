@@ -49,7 +49,7 @@ const timeline = new Timeline($('timeline'), store, { onTogglePlay: () => toggle
 void timeline;
 
 const scheduleRender = rafScheduler(() => viewport.render());
-store.on((topic) => { if (['doc', 'time', 'selection', 'tool', 'options'].includes(topic)) scheduleRender(); });
+store.on((topic) => { if (['doc', 'time', 'selection', 'tool', 'options', 'playing'].includes(topic)) scheduleRender(); });
 
 // ---------- barra de herramientas ----------
 const hint = el('span', { class: 'muted', style: 'margin-left:8px;align-self:center;font-size:12px' });
@@ -234,7 +234,7 @@ syncChrome();
 // ---------- reproducción ----------
 function togglePlay() {
   store.playing = !store.playing;
-  if (store.playing && store.time >= store.doc.duration - 0.5) store.time = 0;
+  if (store.playing && store.time >= store.doc.duration - 0.5) store.setTime(0);
   store.emit('playing');
 }
 let last = performance.now();
@@ -267,6 +267,7 @@ async function runExport(options) {
 }
 $('exportBtn').addEventListener('click', () => {
   if (!store.doc.layers.length) { toast('No hay nada para exportar todavía', true); return; }
+  if (store.playing) { store.playing = false; store.emit('playing'); }
   openExportDialog({ doc: store.doc, currentFrame: Math.round(store.time), runExport });
 });
 
@@ -278,7 +279,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && key === 'y') { e.preventDefault(); store.redo(); return; }
   if ((e.ctrlKey || e.metaKey) && key === 's') { e.preventDefault(); saveFile(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); return; }
+  if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) togglePlay(); return; }
   if (key === 'arrowleft') { e.preventDefault(); store.setTime(Math.round(store.time) - 1); return; }
   if (key === 'arrowright') { e.preventDefault(); store.setTime(Math.round(store.time) + 1); return; }
   if (key === 'home') { store.setTime(0); return; }
