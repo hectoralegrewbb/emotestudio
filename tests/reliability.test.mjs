@@ -53,3 +53,10 @@ mock.onerror(); await assert.rejects(b, /segundo plano/);
 await assert.rejects(client.evaluate(first, 2), /disponible/); assert.equal(terminated, 1);
 delete globalThis.Worker;
 console.log('reliability ok: dirty, límites, cancelación, validación, regiones y fallback');
+
+// Acortar duración y deshacer/rehacer no deja el reloj fuera del documento.
+const timing = new Store(createDocument({ duration: 48 }));
+timing.setTime(40); timing.commit({ ...timing.doc, duration: 12 });
+assert.equal(timing.time, 12);
+timing.undo(); timing.setTime(40); timing.redo(); assert.equal(timing.time, 12);
+timing.setTime(NaN); assert.equal(timing.time, 12);

@@ -48,3 +48,16 @@ const shifted = [{ t: 4, v: 0, e: 'linear' }, { t: 16, v: 12, e: 'linear' }];
 close(sampleTrack(shifted, 22, { loop: true, duration: D }), 6, 1e-9);
 close(sampleTrack(shifted, 2, { loop: true, duration: D }), 2, 1e-9);
 console.log('anim ok');
+
+// Escalón debe cambiar EN el cuadro clave (también primero/último del loop).
+const held = [{ t: 0, v: 0, e: 'hold' }, { t: 8, v: 1, e: 'hold' }, { t: 16, v: 2, e: 'hold' }];
+for (const loop of [false, true]) {
+  const options = { loop, duration: 24 };
+  for (const [time, value] of [[0, 0], [7.999, 0], [8, 1], [15.999, 1], [16, 2], [23.999, 2]]) assert.equal(sampleTrack(held, time, options), value);
+}
+assert.equal(sampleTrack(held, 24, { loop: true, duration: 24 }), 0);
+assert.equal(sampleTrack(held, -24, { loop: true, duration: 24 }), 0);
+const shiftedHold = [{ t: 4, v: 3, e: 'hold' }, { t: 16, v: 9, e: 'hold' }];
+assert.equal(sampleTrack(shiftedHold, 0, { loop: true, duration: 24 }), 9);
+assert.equal(sampleTrack(shiftedHold, 4, { loop: true, duration: 24 }), 3);
+assert.equal(sampleTrack(shiftedHold, 16, { loop: true, duration: 24 }), 9);
