@@ -18,6 +18,7 @@
       <button id="addImageBtn" class="btn" title="Agregar una imagen PNG/JPG/WebP como capa nueva">+ Imagen</button>
       <select id="emitterSelect" title="Emisor de partículas: corazones, brillos, gotas…"><option value="">+ Partículas…</option></select>
       <button id="demoBtn" class="btn" title="Cargar un ejemplo animado para probar las herramientas">Ejemplo</button>
+      <button id="demoNodesBtn" class="btn" title="Ejemplo con un nodo de parpadeo reutilizado y efectos">Ejemplo con nodos</button>
     </div>
     <div class="group">
       <button id="openBtn" class="btn">Abrir proyecto</button>
@@ -46,7 +47,7 @@
       <button id="restoreRecovery" class="btn primary">Recuperar</button>
       <button id="clearRecovery" class="btn">Borrar copia local</button>
     </div>
-    <aside id="layers" class="panel left"></aside>
+    <aside id="layers" class="panel left"><div id="layerList"></div><div id="nodeLibrary"></div></aside>
     <section class="center">
       <div class="toolbar" id="tools"></div>
       <div id="viewport" class="viewport checker">
@@ -58,6 +59,7 @@
           <p class="muted">Dibujá en Medibang o Krita, guardá como <b>PSD</b> (Krita también <b>ORA</b>) con una capa por pieza (ojos, boca, pelo…) e importalo.</p>
           <div class="row"><button id="welcomeImport" class="btn primary">Importar PSD / ORA…</button><button id="welcomeDemo" class="btn">Probar con un ejemplo</button></div>
         </div>
+        <div id="scopeBar" class="scope-bar" hidden></div>
         <div class="viewport-bar">
           <select id="bgSelect" title="Fondo de la vista previa (no afecta a la exportación)">
             <option value="checker">Fondo: damero</option><option value="#1b1d22">Fondo: oscuro Twitch</option><option value="#efeff1">Fondo: claro Twitch</option><option value="#313338">Fondo: oscuro Discord</option><option value="#ffffff">Fondo: blanco</option><option value="#ffb6c9">Fondo: rosa</option><option value="custom">Fondo: personalizado</option>
@@ -66,6 +68,7 @@
           <label class="check"><input id="wireCheck" type="checkbox" checked /> Malla</label>
           <label class="check"><input id="frameCheck" type="checkbox" checked /> Marco</label>
           <label class="check"><input id="onionCheck" type="checkbox" /> Onion</label>
+          <label class="check" id="contextLabel" hidden><input id="contextCheck" type="checkbox" checked /> Contexto</label>
           <button id="fitBtn" class="btn small">Ajustar</button>
           <span id="zoomInfo" class="muted"></span>
         </div>

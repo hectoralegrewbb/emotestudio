@@ -1,5 +1,15 @@
 # Cambios
 
+## 2026-12-01 — Nodos de animación
+
+- Nuevo: **nodos** = sub-composiciones reutilizables (capas, carpetas, duración y fps propios). Se crean desde una capa («Capa → nodo») o vacíos, se editan por dentro (doble clic / ⏎, barra «Salir del nodo») y se colocan en cualquier cuadro como instancias.
+- Cada instancia tiene su reproducción (inicio, duración, velocidad, tramo, bucle/una vez/ida y vuelta, reverso, a saltos, antes/después) y hasta 16 efectos animables (ajuste de color, teñir, desenfoque, resplandor, sombra, contorno, pixelar) más modo de mezcla propio.
+- Los nodos se anidan hasta 8 niveles sin ciclos; «Hacer único» separa una instancia de la definición compartida.
+- Render: efectos WebGL2 con buffers intermedios (`render/fxPipeline.js`); el worker transfiere buffers de grupos (`collectTransfers`).
+- Formato `.emote`: `project.json` suma `nodes` y capas `kind: "node"`; los proyectos anteriores abren igual. Validación en `io/project.js`.
+- Pruebas: `tests/nodes.test.mjs` y e2e `tests/e2e/nodes.cjs` (píxeles de efectos, ámbito, deshacer, guardado).
+- Análisis y límites: `docs/NODOS.md`.
+
 ## 2026-11-29 — Corrección de reproducción publicada
 
 - **Causa reproducida:** durante playback se descartaba toda pose si su tiempo difería del reloj actual. Con worker más lento que requestAnimationFrame, el reloj avanzaba pero ningún cuadro llegaba al canvas. Sonda en el sitio publicado con retraso de 80 ms: 0 dibujos en 1.2 s.

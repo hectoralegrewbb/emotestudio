@@ -1,6 +1,8 @@
 // Renderizador WebGL2 de mallas texturadas con transparencia (alfa premultiplicado). Dibuja la lista de `evaluateFrame`.
 // Una instancia por canvas. La textura de cada imagen se sube una sola vez (las imágenes son inmutables por id).
 import { unpremultiplyFlip } from '../io/pixels.js';
+import { isGroup } from '../core/frameItems.js';
+import { FxPipeline } from './fxPipeline.js';
 
 const vertexSource = `#version 300 es
 in vec2 aPos; in vec2 aUv; in float aAlpha;
@@ -34,6 +36,7 @@ export class GlRenderer {
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     this.textures = new Map();
     this.textureAssets = new Map();
+    this.fx = new FxPipeline(gl);
     this.program = this.link(vertexSource, fragmentSource);
     this.loc = { pos: gl.getAttribLocation(this.program, 'aPos'), uv: gl.getAttribLocation(this.program, 'aUv'), alpha: gl.getAttribLocation(this.program, 'aAlpha'), doc: gl.getUniformLocation(this.program, 'uDoc'), tex: gl.getUniformLocation(this.program, 'uTex') };
     this.buffers = { pos: gl.createBuffer(), uv: gl.createBuffer(), alpha: gl.createBuffer(), index: gl.createBuffer() };
@@ -98,13 +101,16 @@ export class GlRenderer {
     this.textureAssets.delete(assetId);
   }
 
-  // Dibuja `items` a un tamaño de píxeles dado. `view` (opcional) = { x, y, scale } para el visor con zoom/paneo: coordenadas del documento → píxeles.
+  // Dibuja `items` a un tamaño de píxeles dado. `view` (opcional) = { x, y, scale }: coordenadas del documento → píxeles (zoom/paneo).
+  // Los elementos pueden ser hojas (una malla) o grupos (un nodo con efectos o mezcla propia, ver core/frameItems.js).
   draw(doc, items, width, height, view = null, clear = true) {
     const { gl } = this;
     for (const id of this.textures.keys()) if (!doc.assets[id]) this.forget(id);
     if (width > this.maxTextureSize || height > this.maxTextureSize) throw new Error('El tamaño supera el límite de la GPU. Reducí el tamaño o el suavizado.');
     if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
-    gl.viewport(0, 0, width, height);
+    this.fx.reset(); // si un dibujo anterior falló a mitad, no quedan texturas de trabajo ocupadas
+    this.fx.setSize(width, height);
+    this.fx.bind(null);
     if (clear) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
@@ -114,27 +120,63 @@ export class GlRenderer {
     gl.uniform2f(this.loc.doc, docW, docH);
     gl.uniform1i(this.loc.tex, 0);
     const shift = view ? [view.x, view.y] : [0, 0];
-    const layerById = new Map(doc.layers.map((layer) => [layer.id, layer]));
+    const scale = view ? view.scale : width / doc.width;
+    const layerBlend = new Map(doc.layers.map((layer) => [layer.id, layer.blend]));
+    const state = { doc, shift, layerBlend, scale, origin: [(-shift[0] * scale) / width, 1 + (shift[1] * scale) / height], target: null };
+    this.drawList(items, state);
+  }
+
+  drawList(items, state) {
     for (const item of items) {
-      const asset = doc.assets[item.assetId];
-      if (!asset?.data) continue;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.texture(item.assetId, asset));
-      (blends[layerById.get(item.layerId)?.blend] ?? blends.normal)(gl);
-      let positions = item.positions;
-      if (shift[0] || shift[1]) {
-        positions = new Float32Array(item.positions.length);
-        for (let i = 0; i < positions.length; i += 2) { positions[i] = item.positions[i] - shift[0]; positions[i + 1] = item.positions[i + 1] - shift[1]; }
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.pos);
-      gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.uv);
-      gl.bufferData(gl.ARRAY_BUFFER, item.uvs, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.alpha);
-      gl.bufferData(gl.ARRAY_BUFFER, item.alphas, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, item.indices, gl.DYNAMIC_DRAW);
-      gl.drawElements(gl.TRIANGLES, item.indices.length, gl.UNSIGNED_INT, 0);
+      if (isGroup(item)) this.drawGroup(item, state);
+      else this.drawLeaf(item, state);
+    }
+  }
+
+  drawLeaf(item, state) {
+    const { gl } = this;
+    const asset = state.doc.assets[item.assetId];
+    if (!asset?.data) return;
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.enable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture(item.assetId, asset));
+    (blends[item.blend ?? state.layerBlend.get(item.layerId)] ?? blends.normal)(gl);
+    const { shift } = state;
+    let positions = item.positions;
+    if (shift[0] || shift[1]) {
+      positions = new Float32Array(item.positions.length);
+      for (let i = 0; i < positions.length; i += 2) { positions[i] = item.positions[i] - shift[0]; positions[i + 1] = item.positions[i + 1] - shift[1]; }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.pos);
+    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.uv);
+    gl.bufferData(gl.ARRAY_BUFFER, item.uvs, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.alpha);
+    gl.bufferData(gl.ARRAY_BUFFER, item.alphas, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.buffers.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, item.indices, gl.DYNAMIC_DRAW);
+    gl.drawElements(gl.TRIANGLES, item.indices.length, gl.UNSIGNED_INT, 0);
+  }
+
+  // Un nodo con efectos: se dibuja aparte, se le aplican los efectos y se compone con su mezcla y opacidad.
+  drawGroup(group, state) {
+    const { gl, fx } = this;
+    const parent = state.target;
+    let target = fx.acquire();
+    try {
+      state.target = target;
+      this.drawList(group.items, state);
+      state.target = parent;
+      target = fx.run(group.fx, target, state);
+      fx.bind(parent);
+      gl.enable(gl.BLEND);
+      (blends[group.blend] ?? blends.normal)(gl);
+      fx.composite(target, group.opacity);
+    } finally {
+      state.target = parent;
+      fx.release(target);
     }
   }
 

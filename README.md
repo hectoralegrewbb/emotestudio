@@ -54,7 +54,8 @@ tests        node tests/*.test.mjs  (+ tests/e2e con Playwright)
 `evaluateFrame(doc, t)` es una función pura: documento + tiempo → geometría. El renderizador, el visor y el exportador la comparten, así que lo que ves en pantalla es exactamente lo que se exporta.
 
 ## Límites conocidos
-- No hay editor de nodos visual: los «nodos» son modificadores apilados por capa.
+- No hay editor de nodos visual con cables. Hay **nodos de animación** (sub-composiciones reutilizables, ver `docs/NODOS.md`) y modificadores apilados por capa.
+- Nodos: los efectos se miden en unidades del nodo/documento y no escalan con transformaciones externas; exportar estando dentro de un nodo exporta ese nodo solo.
 - La deformación es por pines (MLS) y jaula; no hay huesos con pesos ni mezcla de formas (*blend shapes*) tipo Live2D.
 - Capas de texto, ajustes y objetos inteligentes de PSD se importan solo si traen píxeles; los modos de mezcla soportados son Normal, Multiplicar, Trama y Añadir.
 - No exporta WebP animado (el navegador no trae codificador); usá APNG o GIF.

@@ -9,6 +9,8 @@ import { latticeNodeCount, latticeNodePosition } from '../core/deform.js';
 import { pickTriangle } from '../core/mesh.js';
 import { invert, apply } from '../core/skeleton.js';
 import { floodFill, extractRegion } from '../core/segment.js';
+import { flattenItems, ghostItems, itemsBounds } from '../core/frameItems.js';
+import { getNode } from '../core/nodes.js';
 
 const HIT_MOUSE = 10;
 const HIT_TOUCH = 28;
@@ -49,6 +51,7 @@ export class Viewport {
     overlay.addEventListener('pointermove', (e) => this.move(e));
     overlay.addEventListener('pointerup', (e) => this.up(e));
     overlay.addEventListener('pointercancel', (e) => this.up(e));
+    overlay.addEventListener('dblclick', (e) => this.doubleClick(e));
     overlay.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     overlay.addEventListener('contextmenu', (e) => e.preventDefault());
     this.resize();
@@ -116,21 +119,15 @@ export class Viewport {
       this.renderedTime = t;
       const view = { x: this.view.x, y: this.view.y, scale: this.view.scale * dpr };
       const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+      // Pasadas previas: contexto del documento principal (al editar un nodo) y onion skin (solo escritorio).
+      const passes = [];
+      const context = this.contextItems(t);
+      if (context) passes.push(context);
       if (this.store.options.onion && !isTouchDevice()) {
-        // onion completo solo en desktop (en touch es caro)
-        const prev = evaluateFrame(doc, Math.max(0, t - 1));
-        const next = evaluateFrame(doc, Math.min(doc.duration, t + 1));
-        const ghost = (arr, a) => arr.map(it => ({ ...it, alphas: new Float32Array(it.alphas).map(v => v * a) }));
-        this.renderer.draw(doc, ghost(prev, 0.22), pw, ph, view);
-        this.renderer.draw(doc, ghost(next, 0.15), pw, ph, view, false);
-        this.renderer.draw(doc, items, pw, ph, view, false);
-      } else if (this.store.options.onion && isTouchDevice()) {
-        // onion barato en touch: solo contorno de la capa elegida
-        this.renderer.draw(doc, items, pw, ph, view);
-        // el overlay ya dibuja el marco; no hacemos pass extra
-      } else {
-        this.renderer.draw(doc, items, pw, ph, view);
+        passes.push(ghostItems(evaluateFrame(doc, Math.max(0, t - 1)), 0.22), ghostItems(evaluateFrame(doc, Math.min(doc.duration, t + 1)), 0.15));
       }
+      passes.push(items);
+      passes.forEach((list, index) => this.renderer.draw(doc, list, pw, ph, view, index === 0));
       this.drawOverlay();
       this.onChange?.();
     };
@@ -164,10 +161,10 @@ export class Viewport {
     const layer = this.store.layer;
     if (!layer) return;
     const t = this.renderedTime ?? this.time;
-    const item = this.items.find((entry) => entry.layerId === layer.id);
-    if (item) {
-      if (this.store.options.wire && layer.kind === 'image') this.drawWire(item);
-      this.drawBounds(item);
+    const leaves = flattenItems(this.items).filter((entry) => entry.layerId === layer.id);
+    if (leaves.length) {
+      if (this.store.options.wire && layer.kind === 'image') this.drawWire(leaves[0]);
+      this.drawBounds(itemsBounds(this.items, layer.id));
     }
     const [px, py] = this.toScreen(...pivotInDocument(doc, layer, t));
     [['rgba(0,0,0,.7)', 4], ['#ffd166', 1.8]].forEach(([color, width]) => {
@@ -211,15 +208,11 @@ export class Viewport {
     ctx.strokeStyle = 'rgba(120,185,255,.9)'; ctx.lineWidth = 1; ctx.stroke();
   }
 
-  drawBounds(item) {
+  drawBounds(bounds) {
+    if (!bounds) return;
     const { ctx } = this;
-    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
-    for (let i = 0; i < item.positions.length; i += 2) {
-      x0 = Math.min(x0, item.positions[i]); x1 = Math.max(x1, item.positions[i]);
-      y0 = Math.min(y0, item.positions[i + 1]); y1 = Math.max(y1, item.positions[i + 1]);
-    }
-    const [sx0, sy0] = this.toScreen(x0, y0);
-    const [sx1, sy1] = this.toScreen(x1, y1);
+    const [sx0, sy0] = this.toScreen(bounds.x0, bounds.y0);
+    const [sx1, sy1] = this.toScreen(bounds.x1, bounds.y1);
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 3; ctx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
     ctx.strokeStyle = '#ff7ab5'; ctx.lineWidth = 1.5; ctx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
   }
@@ -266,6 +259,17 @@ export class Viewport {
       ctx.fillStyle = keyed ? '#ff7ab5' : '#ffd166';
       ctx.fillRect(x - 4, y - 4, 8, 8);
     });
+  }
+
+  // Al editar un nodo: el documento principal, atenuado y sin las instancias de este mismo nodo, como referencia de posición.
+  contextItems(t) {
+    const { store } = this;
+    if (!store.scope || !store.options.context) return null;
+    const root = store.rootDoc;
+    if (!getNode(root, store.scope)) return null;
+    const own = new Set(root.layers.filter((layer) => layer.kind === 'node' && layer.nodeId === store.scope).map((layer) => layer.id));
+    const rootItems = evaluateFrame(root, Math.min(t, root.duration)).filter((item) => !own.has(item.layerId));
+    return rootItems.length ? ghostItems(rootItems, 0.3) : null;
   }
 
   // ---------- interacción ----------
@@ -367,13 +371,22 @@ export class Viewport {
         if (Math.hypot(sx - px, sy - py) < hitRadius(event) + 4) { this.drag = { ...start, kind: 'move', layerId: layer.id, tx0: trackValue(base, layer, 'tx', t), ty0: trackValue(base, layer, 'ty', t) }; return; }
       }
       // las capas bloqueadas son «transparentes» al clic: se elige la que está detrás
-      const hit = pickLayer(base, this.items.filter((item) => !isLocked(base, item.layerId)), p[0], p[1]);
+      const hit = pickLayer(base, flattenItems(this.items).filter((item) => !isLocked(base, item.layerId)), p[0], p[1]);
       if (hit) {
         store.select(hit);
         const picked = getLayer(base, hit);
         this.drag = { ...start, kind: 'move', layerId: hit, tx0: trackValue(base, picked, 'tx', t), ty0: trackValue(base, picked, 'ty', t) };
       } else store.select(null);
     }
+  }
+
+  // Doble clic sobre un nodo: entra a editarlo.
+  doubleClick(event) {
+    if (this.drag) return;
+    const { doc: p } = this.pointer(event);
+    const base = this.store.doc;
+    const hit = getLayer(base, pickLayer(base, flattenItems(this.items).filter((item) => !isLocked(base, item.layerId)), p[0], p[1]));
+    if (hit?.kind === 'node') this.store.enterNode(hit.nodeId);
   }
 
   move(event) {

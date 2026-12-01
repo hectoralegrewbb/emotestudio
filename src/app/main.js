@@ -1,6 +1,6 @@
 // Punto de entrada: arma el estado, los paneles y las operaciones de archivo, reproducción y exportación.
 import { Store } from './store.js';
-import { createDemoDocument } from './demo.js';
+import { createDemoDocument, createNodesDemoDocument } from './demo.js';
 import { addLayer, createDocument, createEmitterLayer, createImageLayer, isLocked, newId } from '../core/docModel.js';
 import { evaluateFrame } from '../core/pose.js';
 import { buildDocFromTree, importOra, importPsd, trimImage } from '../io/importers.js';
@@ -11,6 +11,8 @@ import { GlRenderer } from '../render/glRenderer.js';
 import { Viewport, isTyping, tools } from '../ui/viewport.js';
 import { LayerPanel } from '../ui/layerPanel.js';
 import { Inspector } from '../ui/inspector.js';
+import { NodePanel } from '../ui/nodePanel.js';
+import { ScopeBar } from '../ui/scopeBar.js';
 import { Timeline } from '../ui/timeline.js';
 import { openExportDialog } from '../ui/exportDialog.js';
 import { makeSprite, spriteKinds } from '../ui/sprites.js';
@@ -43,13 +45,15 @@ async function decodeImageBytes(bytes) {
 
 // ---------- paneles ----------
 const viewport = new Viewport(store, { host: $('viewport'), glCanvas: $('glCanvas'), overlay: $('overlay'), onChange: (kind, text) => { if (kind === 'hint') toast(text); } });
-new LayerPanel($('layers'), store);
+new LayerPanel($('layerList'), store);
+new NodePanel($('nodeLibrary'), store);
+new ScopeBar($('scopeBar'), store, { contextLabel: $('contextLabel') });
 new Inspector($('inspector'), store);
 const timeline = new Timeline($('timeline'), store, { onTogglePlay: () => togglePlay() });
 void timeline;
 
 const scheduleRender = rafScheduler(() => viewport.render());
-store.on((topic) => { if (['doc', 'time', 'selection', 'tool', 'options', 'playing'].includes(topic)) scheduleRender(); });
+store.on((topic) => { if (['doc', 'time', 'selection', 'tool', 'options', 'playing', 'scope'].includes(topic)) scheduleRender(); });
 
 // ---------- barra de herramientas ----------
 const hint = el('span', { class: 'muted', style: 'margin-left:8px;align-self:center;font-size:12px' });
@@ -69,7 +73,7 @@ const ensureSaved = () => !store.dirty || window.confirm('Hay cambios sin guarda
 let fileBusy = false;
 function setFileBusy(busy) {
   fileBusy = busy;
-  for (const id of ['newBtn', 'importBtn', 'addImageBtn', 'demoBtn', 'openBtn', 'saveBtn', 'emitterSelect', 'recoverBtn']) $(id).disabled = busy;
+  for (const id of ['newBtn', 'importBtn', 'addImageBtn', 'demoBtn', 'demoNodesBtn', 'openBtn', 'saveBtn', 'emitterSelect', 'recoverBtn']) $(id).disabled = busy;
   $('saveStatus').textContent = busy ? 'Leyendo archivo…' : store.dirty ? 'Cambios sin guardar' : 'Listo';
   $('viewport').setAttribute('aria-busy', String(busy));
   document.querySelector('.workspace').inert = busy;
@@ -179,6 +183,7 @@ $('newBtn').addEventListener('click', () => { if (ensureSaved()) { store.replace
 const loadDemo = () => { if (!ensureSaved()) return; store.replace(createDemoDocument()); viewport.fitted = false; viewport.fit(); store.select(null); };
 $('demoBtn').addEventListener('click', loadDemo);
 $('welcomeDemo').addEventListener('click', loadDemo);
+$('demoNodesBtn').addEventListener('click', () => { if (!ensureSaved()) return; store.replace(createNodesDemoDocument()); viewport.fitted = false; viewport.fit(); store.select(null); });
 $('openBtn').addEventListener('click', () => openPicker('.emote,.zip', async (file) => {
   if (!ensureSaved()) return;
   store.replace(loadProject(new Uint8Array(await file.arrayBuffer())));
@@ -187,8 +192,8 @@ $('openBtn').addEventListener('click', () => openPicker('.emote,.zip', async (fi
 }));
 function saveFile() {
   try {
-    const name = (store.doc.name || 'emote').replace(/[^\w.-]+/g, '_');
-    download(saveProject(store.doc), `${name}.emote`, 'application/zip');
+    const name = (store.rootDoc.name || 'emote').replace(/[^\w.-]+/g, '_');
+    download(saveProject(store.rootDoc), `${name}.emote`, 'application/zip');
     store.markSaved();
     toast(`Guardado ${name}.emote`);
   } catch (error) { toast(`No se pudo guardar: ${error.message}. Reintentá guardar el proyecto.`, true); }
@@ -196,7 +201,7 @@ function saveFile() {
 $('saveBtn').addEventListener('click', saveFile);
 $('undoBtn').addEventListener('click', () => store.undo());
 $('redoBtn').addEventListener('click', () => store.redo());
-$('docName').addEventListener('change', (e) => store.commit({ ...store.doc, name: e.target.value || 'Emote' }));
+$('docName').addEventListener('change', (e) => { if (!store.scope) store.commit({ ...store.doc, name: e.target.value || 'Emote' }); });
 
 // ---------- vista ----------
 function setBackground(value, custom = false) {
@@ -215,19 +220,21 @@ try { const saved = localStorage.getItem('emotestudio.bg'); if (saved) setBackgr
 $('wireCheck').addEventListener('change', (e) => store.setOption('wire', e.target.checked));
 $('frameCheck').addEventListener('change', (e) => store.setOption('frame', e.target.checked));
 $('onionCheck').addEventListener('change', (e) => store.setOption('onion', e.target.checked));
+$('contextCheck').addEventListener('change', (e) => store.setOption('context', e.target.checked));
 $('fitBtn').addEventListener('click', () => viewport.fit());
 
 function syncChrome() {
   const doc = store.doc;
   $('undoBtn').disabled = fileBusy || !store.history.canUndo;
   $('redoBtn').disabled = fileBusy || !store.history.canRedo;
-  if (document.activeElement !== $('docName')) $('docName').value = doc.name;
+  $('docName').disabled = fileBusy || Boolean(store.scope);
+  if (document.activeElement !== $('docName')) $('docName').value = store.scope ? `Nodo: ${doc.name}` : doc.name;
   $('saveBtn').textContent = store.dirty ? 'Guardar cambios •' : 'Guardar proyecto';
   $('docInfo').textContent = `${doc.width}×${doc.height} · ${doc.layers.length} capas`;
   $('welcome').hidden = doc.layers.length > 0;
   $('zoomInfo').textContent = `${Math.round(viewport.view.scale * 100)} %`;
 }
-store.on((topic) => { if (topic === 'doc' || topic === 'selection' || topic === 'saved') syncChrome(); if (topic === 'locked') toast('Esa capa está bloqueada 🔒: desbloqueala para editar sus keyframes.', true); });
+store.on((topic) => { if (topic === 'doc' || topic === 'selection' || topic === 'saved' || topic === 'scope') syncChrome(); if (topic === 'locked') toast('Esa capa está bloqueada 🔒: desbloqueala para editar sus keyframes.', true); });
 viewport.onChange = (kind, text) => { if (kind === 'hint') toast(text); else syncChrome(); };
 syncChrome();
 
@@ -300,9 +307,9 @@ async function backup() {
   if (!recoveryReady || recoveryPending) return;
   if (recoveryWriting) { recoveryAgain = true; return; }
   recoveryWriting = true;
-  const doc = store.doc;
+  const doc = store.rootDoc;
   recoveryStatus('Guardando copia local…');
-  try { await writeRecovery(doc); recoveryStatus(store.doc === doc ? 'Copia local actualizada' : 'Cambios pendientes de copia'); }
+  try { await writeRecovery(doc); recoveryStatus(store.rootDoc === doc ? 'Copia local actualizada' : 'Cambios pendientes de copia'); }
   catch { recoveryStatus('Sin copia local: descargá el proyecto'); }
   finally { recoveryWriting = false; if (recoveryAgain) { recoveryAgain = false; void backup(); } }
 }
