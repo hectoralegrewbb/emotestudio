@@ -1,6 +1,8 @@
 // Emote de ejemplo dibujado por código (sin archivos externos): sirve para probar pines, jaula, modificadores, partículas y exportación.
 import { addLayer, addModifier, addPin, createDocument, createEmitterLayer, createImageLayer, createNullLayer, enableLattice, latProp, pinProp, setKeyframe, setParent, updateLayer, updateModifier, newId } from '../core/docModel.js';
 import { makeCanvasAsset, makeSprite } from '../ui/sprites.js';
+import { addFx, addNodeInstance, createNodeDefinition, setClip } from '../core/nodes.js';
+import { fxProp } from '../core/nodeFx.js';
 
 const art = (w, h, draw) => makeCanvasAsset(w, h, draw);
 
@@ -90,5 +92,44 @@ export function createDemoDocument() {
   const hearts = createEmitterLayer({ name: 'Corazones', assetId: spriteId, asset: doc.assets[spriteId], x: 262, y: 70, parent: null });
   hearts.emitter = { ...hearts.emitter, count: 5, life: 34, angle: -75, spread: 35, speed: 1.5, size0: 0.4, size1: 0.8, radius: 10, spin: 0, gravity: 0 };
   doc = addLayer(doc, hearts);
+  return doc;
+}
+
+// Ejemplo con nodos: el emote de siempre más un nodo «Destello» (una estrella que pulsa) usado dos veces con distinto
+// desfase, velocidad y efectos. Editar el nodo por dentro cambia las dos instancias.
+export function createNodesDemoDocument() {
+  let doc = createDemoDocument();
+  const assetId = newId('A');
+  doc.assets[assetId] = makeSprite('brillo');
+  const star = createImageLayer(doc, { name: 'Estrella', assetId, asset: doc.assets[assetId], x: 0, y: 0, meshCell: 16 });
+  let def;
+  [doc, def] = createNodeDefinition(doc, { name: 'Destello', duration: 24, fps: 24, loop: true, layers: [star] });
+  const inner = doc.nodes[def.id].layers[0];
+  // pulso: escala y opacidad con rebote, bucle perfecto (el último cuadro repite el primero)
+  let scoped = { ...doc, layers: [inner] };
+  scoped = setKeyframe(scoped, inner.id, 'sx', 0, 0.4, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'sx', 12, 1.1, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'sx', 24, 0.4, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'sy', 0, 0.4, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'sy', 12, 1.1, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'sy', 24, 0.4, 'overshoot');
+  scoped = setKeyframe(scoped, inner.id, 'rot', 0, 0, 'linear');
+  scoped = setKeyframe(scoped, inner.id, 'rot', 24, 90, 'linear');
+  scoped = updateLayer(scoped, inner.id, { pivot: [inner.x + inner.w / 2, inner.y + inner.h / 2] });
+  doc = { ...doc, nodes: { ...doc.nodes, [def.id]: { ...doc.nodes[def.id], layers: scoped.layers } } };
+  const place = (x, y, start, speed, glowRadius) => {
+    let layer;
+    [doc, layer] = addNodeInstance(doc, def.id, { time: start });
+    doc = updateLayer(doc, layer.id, { name: `Destello ${Math.round(x)}`, base: { ...layer.base, tx: x - layer.pivot[0], ty: y - layer.pivot[1] } });
+    doc = setClip(doc, layer.id, { speed });
+    let fx;
+    [doc, fx] = addFx(doc, layer.id, 'glow');
+    doc = setKeyframe(doc, layer.id, fxProp(fx.id, 'radius'), 0, 2, 'easeInOut');
+    doc = setKeyframe(doc, layer.id, fxProp(fx.id, 'radius'), 24, glowRadius, 'easeInOut');
+    doc = setKeyframe(doc, layer.id, fxProp(fx.id, 'radius'), 48, 2, 'easeInOut');
+    return layer;
+  };
+  place(60, 60, 0, 1, 10);
+  place(250, 150, 6, 1.5, 6);
   return doc;
 }

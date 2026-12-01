@@ -1,6 +1,10 @@
 // Proyecto .emote (zip): project.json (documento sin píxeles) + assets/<id>.png (RGBA sin premultiplicar). Sin DOM: funciona en Node y navegador.
 import { unzipSync, zipSync } from '../../vendor/fflate.js';
 import { decodePng, encodePng } from './png.js';
+import { fxCatalog, isHexColor, maxFxPerNode } from '../core/nodeFx.js';
+import { edgeModes, loopModes } from '../core/nodeTime.js';
+import { maxNodeDepth } from '../core/nodeEval.js';
+import { maxNodes, nodeGraphDepth } from '../core/nodes.js';
 
 export function saveProject(doc) {
   const assets = {};
@@ -41,6 +45,9 @@ export function loadProject(bytes) {
 }
 
 // Validación en el borde: archivo .emote y copia de recuperación local.
+const layerKinds = ['null', 'image', 'emitter', 'node'];
+const maxTotalNodeLayers = 5000;
+
 export function validateProject(doc, pixels = true) {
   const fail = (message) => { throw new Error(`Proyecto inválido: ${message}. Abrí una copia válida o volvé a importar el arte.`); };
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -54,33 +61,67 @@ export function validateProject(doc, pixels = true) {
     if (totalPixels > 64 * 1024 * 1024) fail('las imágenes superan 64 megapíxeles en total');
     if (pixels && (!(asset.data instanceof Uint8Array || asset.data instanceof Uint8ClampedArray) || asset.data.length !== asset.width * asset.height * 4)) fail('píxeles incompletos');
   }
+  if (doc.nodes !== undefined && (!doc.nodes || typeof doc.nodes !== 'object' || Array.isArray(doc.nodes))) fail('nodos inválidos');
+  const ctx = { doc, fail, finite, safeId };
+  validateLayerList(doc.layers, ctx);
+  validateFolders(doc.folders, ctx);
+  validateNodes(doc, ctx);
+  return doc;
+}
+
+function validateClip(clip, { fail, finite }) {
+  if (clip === undefined) return;
+  const ok = clip && typeof clip === 'object' && finite(clip.start ?? 0) && finite(clip.speed ?? 1) && finite(clip.trimIn ?? 0)
+    && (clip.length == null || finite(clip.length)) && (clip.trimOut == null || finite(clip.trimOut))
+    && loopModes.includes(clip.loop ?? 'loop') && edgeModes.includes(clip.before ?? 'hide') && edgeModes.includes(clip.after ?? 'hide');
+  if (!ok) fail('reproducción de nodo inválida');
+}
+
+function validateFxList(list, { fail, finite, safeId }) {
+  if (list === undefined) return;
+  const bad = (fx) => !fx || !safeId(fx.id) || !Object.hasOwn(fxCatalog, fx.type) || (fx.color !== undefined && !isHexColor(fx.color)) || !fx.params || typeof fx.params !== 'object'
+    || !Object.entries(fx.params).every(([key, value]) => fxCatalog[fx.type].params.some((param) => param.key === key) && finite(value));
+  if (!Array.isArray(list) || list.length > maxFxPerNode || list.some(bad)) fail('efectos de nodo inválidos');
+}
+
+// Capas de un documento o de un nodo: campos, mallas, claves y jerarquía de padres.
+function validateLayerList(layers, ctx, where = '') {
+  const { doc, fail, finite, safeId } = ctx;
   const ids = new Set();
-  for (const layer of doc.layers) {
-    if (!layer || !safeId(layer.id) || ids.has(layer.id) || typeof layer.name !== 'string' || !['null', 'image', 'emitter'].includes(layer.kind)) fail('capa o identificador duplicado');
+  for (const layer of layers) {
+    if (!layer || !safeId(layer.id) || ids.has(layer.id) || typeof layer.name !== 'string' || !layerKinds.includes(layer.kind)) fail(`capa o identificador duplicado${where}`);
     ids.add(layer.id);
-    if (!Array.isArray(layer.pivot) || layer.pivot.length !== 2 || !layer.pivot.every(finite) || !layer.base || !layer.tracks || !Object.values(layer.base).every(finite)) fail('transformación inválida');
+    if (!Array.isArray(layer.pivot) || layer.pivot.length !== 2 || !layer.pivot.every(finite) || !layer.base || !layer.tracks || !Object.values(layer.base).every(finite)) fail(`transformación inválida${where}`);
     for (const keys of Object.values(layer.tracks)) {
-      if (!Array.isArray(keys) || keys.length > 36000 || keys.some((k, i) => !k || !finite(k.t) || !finite(k.v) || (i && keys[i - 1].t >= k.t))) fail('keyframes inválidos');
+      if (!Array.isArray(keys) || keys.length > 36000 || keys.some((k, i) => !k || !finite(k.t) || !finite(k.v) || (i && keys[i - 1].t >= k.t))) fail(`keyframes inválidos${where}`);
     }
-    if (layer.kind !== 'null' && !Object.hasOwn(doc.assets, layer.assetId)) fail('falta una imagen de capa');
+    if (layer.kind !== 'null' && layer.kind !== 'node' && !Object.hasOwn(doc.assets, layer.assetId)) fail(`falta una imagen de capa${where}`);
+    if (layer.kind === 'node') {
+      if (typeof layer.nodeId !== 'string' || !Object.hasOwn(doc.nodes ?? {}, layer.nodeId)) fail(`instancia de un nodo inexistente${where}`);
+      validateClip(layer.clip, ctx);
+      validateFxList(layer.fx, ctx);
+    }
     if (layer.kind === 'image') {
-      if (![layer.x, layer.y, layer.w, layer.h].every(finite) || layer.w <= 0 || layer.h <= 0 || !layer.mesh || !Array.isArray(layer.mesh.vertices) || layer.mesh.vertices.length % 2 || layer.mesh.vertices.length > 2000000 || !layer.mesh.vertices.every(finite) || !Array.isArray(layer.mesh.triangles) || layer.mesh.triangles.length > 6000000 || layer.mesh.triangles.length % 3 || layer.mesh.triangles.some((v) => !Number.isInteger(v) || v < 0 || v >= layer.mesh.vertices.length / 2) || !Array.isArray(layer.pins) || layer.pins.some((pin) => !finite(pin.x) || !finite(pin.y))) fail('malla o pines inválidos');
-      if (layer.lattice && (!Number.isInteger(layer.lattice.cols) || !Number.isInteger(layer.lattice.rows) || layer.lattice.cols < 1 || layer.lattice.rows < 1 || layer.lattice.cols > 32 || layer.lattice.rows > 32)) fail('jaula inválida');
+      if (![layer.x, layer.y, layer.w, layer.h].every(finite) || layer.w <= 0 || layer.h <= 0 || !layer.mesh || !Array.isArray(layer.mesh.vertices) || layer.mesh.vertices.length % 2 || layer.mesh.vertices.length > 2000000 || !layer.mesh.vertices.every(finite) || !Array.isArray(layer.mesh.triangles) || layer.mesh.triangles.length > 6000000 || layer.mesh.triangles.length % 3 || layer.mesh.triangles.some((v) => !Number.isInteger(v) || v < 0 || v >= layer.mesh.vertices.length / 2) || !Array.isArray(layer.pins) || layer.pins.some((pin) => !finite(pin.x) || !finite(pin.y))) fail(`malla o pines inválidos${where}`);
+      if (layer.lattice && (!Number.isInteger(layer.lattice.cols) || !Number.isInteger(layer.lattice.rows) || layer.lattice.cols < 1 || layer.lattice.rows < 1 || layer.lattice.cols > 32 || layer.lattice.rows > 32)) fail(`jaula inválida${where}`);
     }
-    if (layer.kind === 'emitter' && (!layer.emitter || !Object.values(layer.emitter).every(finite) || layer.emitter.count < 0 || layer.emitter.count > 1000)) fail('partículas inválidas');
+    if (layer.kind === 'emitter' && (!layer.emitter || !Object.values(layer.emitter).every(finite) || layer.emitter.count < 0 || layer.emitter.count > 1000)) fail(`partículas inválidas${where}`);
   }
-  const byId = new Map(doc.layers.map((l) => [l.id, l]));
-  for (const layer of doc.layers) {
+  const byId = new Map(layers.map((l) => [l.id, l]));
+  for (const layer of layers) {
     const seen = new Set([layer.id]);
     let parent = layer.parent;
     while (parent) {
-      if (!byId.has(parent) || seen.has(parent)) fail('jerarquía de capas circular o incompleta');
+      if (!byId.has(parent) || seen.has(parent)) fail(`jerarquía de capas circular o incompleta${where}`);
       seen.add(parent); parent = byId.get(parent).parent;
     }
   }
-  if (doc.folders !== undefined && !Array.isArray(doc.folders)) fail('carpetas inválidas');
-  const folders = new Map((doc.folders || []).map((f) => [f.id, f]));
-  if (folders.size !== (doc.folders || []).length) fail('carpetas duplicadas');
+}
+
+function validateFolders(list, { fail, safeId }) {
+  if (list !== undefined && !Array.isArray(list)) fail('carpetas inválidas');
+  const folders = new Map((list || []).map((f) => [f.id, f]));
+  if (folders.size !== (list || []).length) fail('carpetas duplicadas');
   for (const folder of folders.values()) {
     if (!safeId(folder.id) || typeof folder.name !== 'string') fail('carpeta inválida');
     let current = folder; const seen = new Set();
@@ -91,5 +132,21 @@ export function validateProject(doc, pixels = true) {
       current = folders.get(current.folder);
     }
   }
-  return doc;
+}
+
+// Definiciones de nodos: cabecera propia, capas con las mismas reglas y sin ciclos ni más de 8 niveles.
+function validateNodes(doc, ctx) {
+  const { fail, finite, safeId } = ctx;
+  if (doc.nodes === undefined) return;
+  const entries = Object.entries(doc.nodes);
+  if (entries.length > maxNodes) fail('hay demasiados nodos');
+  let total = 0;
+  for (const [id, def] of entries) {
+    if (!safeId(id) || !def || def.id !== id || typeof def.name !== 'string' || !Number.isInteger(def.duration) || def.duration < 1 || def.duration > 36000 || !finite(def.fps) || def.fps < 1 || def.fps > 120 || !Array.isArray(def.layers) || def.layers.length > 1000) fail('nodo inválido');
+    total += def.layers.length;
+    if (total > maxTotalNodeLayers) fail('los nodos superan el máximo de capas');
+    validateLayerList(def.layers, ctx, ` (nodo «${def.name}»)`);
+    validateFolders(def.folders, ctx);
+  }
+  if (nodeGraphDepth(doc) > maxNodeDepth) fail('nodos anidados en círculo o con más de 8 niveles');
 }

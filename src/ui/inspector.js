@@ -8,6 +8,8 @@ import { applyPreset, presetList } from '../core/presets.js';
 import { extractRegion } from '../core/segment.js';
 import { createImageLayer, newId, addLayer } from '../core/docModel.js';
 import { button, el, field, numberInput, rafScheduler, selectInput } from './dom.js';
+import { fxPropOptions } from '../core/nodeFx.js';
+import { nodeDefinitionSection, nodeInstanceSections } from './nodeInspector.js';
 
 const transformRows = [
   ['tx', 'Posición X', { step: 1 }], ['ty', 'Posición Y', { step: 1 }], ['rot', 'Rotación °', { step: 1 }],
@@ -45,9 +47,9 @@ export class Inspector {
     this.live = [];
     if (!layer) {
       this.root.replaceChildren(
-        el('h3', { text: 'Documento' }),
-        field('Ancho', numberInput(doc.width, (v) => this.commit({ ...doc, width: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 })),
-        field('Alto', numberInput(doc.height, (v) => this.commit({ ...doc, height: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 })),
+        ...(store.scope ? nodeDefinitionSection(this) : [el('h3', { text: 'Documento' })]),
+        ...(store.scope ? [] : [field('Ancho', numberInput(doc.width, (v) => this.commit({ ...doc, width: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 })),
+        field('Alto', numberInput(doc.height, (v) => this.commit({ ...doc, height: Math.max(8, Math.min(8192, Math.round(v))) }), { step: 1, digits: 0 }))]),
         el('p', { class: 'hint', text: 'Elegí una capa (en el panel izquierdo o con el clic en el visor) para animarla: transformación, pines, jaula y modificadores.' }),
       );
       return;
@@ -71,11 +73,12 @@ export class Inspector {
     if (layer.kind === 'image') nodes.push(...this.meshSection(layer));
     if (layer.kind === 'image' && (store.tool === 'wand' || store.wandRegion)) nodes.push(...this.wandSection(layer));
     if (layer.kind === 'emitter') nodes.push(...this.emitterSection(layer));
+    if (layer.kind === 'node') nodes.push(...nodeInstanceSections(this, layer));
     nodes.push(...this.modifierSection(layer));
     nodes.push(el('h4', { text: 'Capa' }), el('div', { class: 'row' }, button('Eliminar capa', () => { this.commit(removeLayer(store.doc, layer.id)); store.fixSelection(); }, { cls: 'danger' })));
     const folders = getFolders(doc);
     const head = [
-      el('h3', { text: `Capa · ${layer.kind === 'image' ? 'imagen' : layer.kind === 'null' ? 'vacía (control)' : 'partículas'}` }),
+      el('h3', { text: `Capa · ${layer.kind === 'image' ? 'imagen' : layer.kind === 'null' ? 'vacía (control)' : layer.kind === 'node' ? 'nodo' : 'partículas'}` }),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: Boolean(layer.locked), onChange: (e) => this.commit(updateLayer(store.doc, layer.id, { locked: e.target.checked })) }), ' 🔒 Bloquear esta capa'),
       field('Carpeta', selectInput([['', '— ninguna —'], ...folders.map((folder) => [folder.id, folder.name])], layer.folder ?? '', (v) => this.commit(setLayerFolder(store.doc, layer.id, v || null)))),
       locked ? el('div', { class: 'lock-banner', text: layer.locked ? '🔒 Capa bloqueada: no se puede editar ni elegir con el clic. Desmarcá «Bloquear» para volver a editarla.' : '🔒 Bloqueada por su carpeta. Desbloqueá la carpeta en el panel de capas para editarla.' }) : null,
@@ -162,7 +165,7 @@ export class Inspector {
   modifierSection(layer) {
     const { store } = this;
     const doc = store.doc;
-    const propOptions = [...baseProps, ...(layer.kind === 'image' ? layer.pins.flatMap((pin, i) => [[pinProp(pin.id, 'x'), `Pin ${i + 1} X`], [pinProp(pin.id, 'y'), `Pin ${i + 1} Y`]]) : [])];
+    const propOptions = [...baseProps, ...(layer.kind === 'image' ? layer.pins.flatMap((pin, i) => [[pinProp(pin.id, 'x'), `Pin ${i + 1} X`], [pinProp(pin.id, 'y'), `Pin ${i + 1} Y`]]) : []), ...fxPropOptions(layer)];
     const nodes = [el('h4', { text: 'Modificadores (nodos)' }),
       el('p', { class: 'hint', text: 'Comportamientos que se suman a tus keyframes. Onda = balanceo periódico perfecto. Seguir = copia con retraso el movimiento de otra capa (pelo, antenas, colitas).' })];
     (layer.modifiers ?? []).forEach((mod) => {

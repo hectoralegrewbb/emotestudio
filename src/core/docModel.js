@@ -4,6 +4,7 @@ import { generateMesh, meshBounds } from './mesh.js';
 import { latticeNodeCount, makeLattice } from './deform.js';
 import { hasKeyAt, moveKey, removeKey, sampleTrack, setKey, setKeyEasing } from './anim.js';
 import { canParent } from './skeleton.js';
+import { parseFxProp, readFxParam, writeFxParam } from './nodeFx.js';
 
 let counter = 0;
 export const newId = (prefix = 'id') => `${prefix}${Date.now().toString(36)}${(counter += 1).toString(36)}`;
@@ -64,6 +65,8 @@ export const latProp = (index, axis) => `lat.${index}.${axis}`;
 
 export function restValue(layer, prop) {
   if (prop in baseDefaults) return layer.base?.[prop] ?? baseDefaults[prop];
+  const fxValue = readFxParam(layer, prop); // parámetros de efectos de un nodo
+  if (fxValue !== null) return fxValue;
   const pin = prop.match(/^pin\.(.+)\.([xy])$/);
   if (pin) return layer.pins?.find((item) => item.id === pin[1])?.[pin[2]] ?? 0;
   return 0; // jaula: offsets en 0
@@ -102,6 +105,7 @@ export function editProp(doc, id, prop, t, value, { autoKey = true } = {}) {
     return setKeyframe(anchored, id, prop, t, value);
   }
   if (prop in baseDefaults) return setBase(doc, id, prop, value);
+  if (parseFxProp(prop)) return mapLayer(doc, id, (current) => writeFxParam(current, prop, value));
   return doc;
 }
 

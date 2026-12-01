@@ -2,6 +2,7 @@
 import { latticeDeform, mlsDeform } from './deform.js';
 import { apply, identity, localDelta, multiply, parentChain } from './skeleton.js';
 import { isHiddenByFolder, latProp, pinProp, trackValue } from './docModel.js';
+import { evaluateNodeLayer } from './nodeEval.js';
 
 // Valor final de una propiedad: pista (o reposo) + modificadores. Los `follow` leen a la fuente SIN sus propios modificadores (evita ciclos).
 export function propValue(doc, layer, prop, t) {
@@ -122,16 +123,22 @@ export function emitterQuads(doc, layer, t, world) {
   return { positions: Float32Array.from(positions), uvs: Float32Array.from(uvs), alphas: Float32Array.from(alphas), indices: Uint32Array.from(indices) };
 }
 
-// Lista de dibujo del cuadro t (de abajo hacia arriba).
-export function evaluateFrame(doc, t) {
+// Lista de dibujo del cuadro t (de abajo hacia arriba). Los nodos se evalúan en su propio tiempo (ver nodeEval.js);
+// `depth` cuenta los niveles de nodos anidados.
+export function evaluateFrame(doc, t, depth = 0) {
   const items = [];
   for (const layer of doc.layers) {
     if (layer.kind === 'null') continue;
     const world = worldState(doc, layer.id, t);
     if (!world.visible || world.opacity <= 0) continue;
+    if (layer.kind === 'node') {
+      items.push(...evaluateNodeLayer({ doc, layer, t, world, depth, evaluate: evaluateFrame, propValue }));
+      continue;
+    }
+    const blend = layer.blend ?? 'normal';
     if (layer.kind === 'emitter') {
       const quads = emitterQuads(doc, layer, t, world);
-      if (quads.indices.length) items.push({ layerId: layer.id, assetId: layer.assetId, ...quads });
+      if (quads.indices.length) items.push({ layerId: layer.id, assetId: layer.assetId, blend, ...quads });
       continue;
     }
     if (!layer.mesh) continue;
@@ -144,7 +151,7 @@ export function evaluateFrame(doc, t) {
     const uvs = new Float32Array(layer.mesh.vertices.length);
     for (let i = 0; i < uvs.length; i += 2) { uvs[i] = layer.mesh.vertices[i] / layer.w; uvs[i + 1] = layer.mesh.vertices[i + 1] / layer.h; }
     const alphas = new Float32Array(local.length / 2).fill(world.opacity);
-    items.push({ layerId: layer.id, assetId: layer.assetId, positions, uvs, alphas, indices: Uint32Array.from(layer.mesh.triangles) });
+    items.push({ layerId: layer.id, assetId: layer.assetId, blend, positions, uvs, alphas, indices: Uint32Array.from(layer.mesh.triangles) });
   }
   return items;
 }

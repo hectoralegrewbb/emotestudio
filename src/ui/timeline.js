@@ -1,6 +1,7 @@
 // Línea de tiempo: reproducción, filas por propiedad de la capa elegida, keyframes arrastrables y easing por keyframe.
 import { deleteKeyframe, getLayer, isLocked, latProp, moveKeyframe, pinProp, setKeyframeEasing, trackValue, editProp } from '../core/docModel.js';
 import { easingNames } from '../core/anim.js';
+import { fxPropOptions } from '../core/nodeFx.js';
 import { button, checkInput, el, numberInput } from './dom.js';
 
 const LABEL_W = 150;
@@ -19,6 +20,8 @@ export function timelineRows(layer) {
     const nodes = new Set(Object.keys(layer.tracks).filter((key) => key.startsWith('lat.')).map((key) => Number(key.split('.')[1])));
     [...nodes].sort((a, b) => a - b).forEach((i) => rows.push({ label: `Jaula nodo ${i}`, props: [latProp(i, 'x'), latProp(i, 'y')] }));
   }
+  // Parámetros de efectos de un nodo: solo los que tienen animación (los demás se editan en el inspector).
+  fxPropOptions(layer).filter(([prop]) => layer.tracks[prop]?.length).forEach(([prop, label]) => rows.push({ label, props: [prop] }));
   return rows;
 }
 

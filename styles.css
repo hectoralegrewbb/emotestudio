@@ -132,3 +132,13 @@ body { height: 100dvh; grid-template-rows: auto minmax(0, 1fr) clamp(10rem, 26dv
 @media (max-width: 600px) {
   .topbar .brand { display: none; }
 }
+
+/* Nodos de animación */
+.scope-bar { position: absolute; left: 8px; top: 8px; z-index: 5; display: flex; gap: 6px; align-items: center; background: rgba(20,22,27,.9); border: 1px solid var(--accent); padding: 4px 8px; border-radius: 8px; max-width: calc(100% - 16rem); overflow: hidden; white-space: nowrap; }
+.scope-bar .crumb { color: var(--muted); } .scope-bar .crumb.now { color: var(--text); font-weight: 600; }
+.node-row { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-radius: 6px; }
+.node-row:hover { background: var(--panel2); } .node-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-row .meta { color: var(--muted); font-size: 11px; } .node-row .mini { cursor: pointer; padding: 0 3px; opacity: .8; } .node-row .mini:hover { opacity: 1; color: var(--key); }
+.node-row .mini.off { opacity: .25; cursor: default; }
+.card .head .mini { cursor: pointer; padding: 0 3px; opacity: .8; }
+.field input[type=color] { padding: 0; height: 24px; }

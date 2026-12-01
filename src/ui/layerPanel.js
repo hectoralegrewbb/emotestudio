@@ -23,7 +23,7 @@ function thumbnail(assetId, asset) {
   return url;
 }
 
-const icons = { null: '✛', emitter: '✦', image: '' };
+const icons = { null: '✛', emitter: '✦', image: '', node: '◈' };
 
 export class LayerPanel {
   constructor(root, store) {
@@ -107,10 +107,12 @@ export class LayerPanel {
     });
     const row = el('div', { class: `layer-row${store.selection === layer.id ? ' sel' : ''}${locked ? ' locked' : ''}`, style: `margin-left:${(depth + rigDepth) * 12}px`, draggable: 'true', onClick: () => store.select(layer.id) },
       eye, lead, el('span', { class: 'name', text: layer.name, title: layer.name }), lockButton,
+      ...(layer.kind === 'node' ? [el('span', { class: 'mini', title: 'Entrar a editar este nodo (doble clic en la fila)', text: '⏎', onClick: (e) => { e.stopPropagation(); store.enterNode(layer.nodeId); } })] : []),
       el('span', { class: 'mini', title: 'Subir (más al frente)', text: '▲', onClick: (e) => { e.stopPropagation(); store.commit(moveLayer(store.doc, layer.id, 1)); } }),
       el('span', { class: 'mini', title: 'Bajar (más al fondo)', text: '▼', onClick: (e) => { e.stopPropagation(); store.commit(moveLayer(store.doc, layer.id, -1)); } }),
       el('span', { class: 'mini', title: 'Eliminar capa', text: '✕', onClick: (e) => { e.stopPropagation(); if (isLocked(store.doc, layer.id)) { store.emit('locked'); return; } store.commit(removeLayer(store.doc, layer.id)); store.fixSelection(); } }));
     row.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', `L:${layer.id}`); });
+    if (layer.kind === 'node') row.addEventListener('dblclick', () => store.enterNode(layer.nodeId));
     this.dropTarget(row, (payload) => { if (payload.startsWith('L:') && payload.slice(2) !== layer.id) store.commit(setLayerFolder(store.doc, payload.slice(2), layer.folder ?? null)); });
     return row;
   }
